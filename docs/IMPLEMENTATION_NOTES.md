@@ -4364,11 +4364,10 @@ otherwise.
 
 ## Releases are cut automatically on merge (2026-11-30)
 
-The owner chose this on the reproduce task's card (KEYF-4, answer `release-mode:
-tag-and-publish`): releases were falling behind because nothing created a tag — the
-release workflow started only on a hand-pushed one, so v0.2.0 stayed 11 merged changes
-behind main. The dated decision file is not on the dev machine; this entry records the
-card's choice instead.
+The owner chose this on 2026-11-30: releases were falling behind because nothing
+created a tag — the release workflow started only on a hand-pushed one, so v0.2.0
+stayed 11 merged changes behind main. (The dated entry for this decision is in
+DECISIONS.md, which is private and not on the dev machine.)
 
 - **`decide` job (`release.yml`) + `scripts/release-decision.ts`.** On every push to
   main, `decide` finds the newest stable `vX.Y.Z` tag merged into HEAD (prerelease
