@@ -51,7 +51,9 @@ export function decide(repo: string): Decision {
     return { release: false, reason: `no shipped-code change since ${latest}` };
   }
   const [major, minor, patch] = tagParts(latest);
-  const messages = git(repo, ['log', '--format=%B%x00', `${latest}..HEAD`]).split('\0');
+  const messages = git(repo, ['log', '--format=%B%x00', `${latest}..HEAD`])
+    .split('\0')
+    .map((m) => m.trim());
   const hasBreaking = messages.some(
     (m) => BREAKING_FOOTER.test(m) || (SUBJECT.test(m) && SUBJECT.exec(m)?.[2] === '!'),
   );

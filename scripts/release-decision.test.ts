@@ -110,6 +110,22 @@ describe('version bumps follow the commit subjects', () => {
     expect(decide(f.repo).tag).toBe('v1.0.0');
   });
 
+  it('reads every commit since the tag, not only the newest', () => {
+    const f = fixture();
+    f.commit({ 'packages/core/src/api.ts': 'api\n' }, 'feat!: breaking first');
+    f.commit({ 'packages/core/src/fix.ts': 'fix\n' }, 'fix: later one');
+    f.commit({ 'packages/core/src/fix2.ts': 'fix2\n' }, 'fix: later two');
+    f.commit({ 'packages/core/src/fix3.ts': 'fix3\n' }, 'fix: later three');
+    expect(decide(f.repo).tag).toBe('v1.0.0');
+  });
+
+  it('bumps minor for a feat under newer fix commits', () => {
+    const f = fixture();
+    f.commit({ 'packages/core/src/feature.ts': 'feat\n' }, 'feat: a new intent');
+    f.commit({ 'docs/PLAN.md': 'words\n' }, 'docs: plan');
+    expect(decide(f.repo).tag).toBe('v0.3.0');
+  });
+
   it('ignores prerelease tags when picking the base', () => {
     const f = fixture();
     execFileSync('git', ['-C', f.repo, 'tag', 'v0.3.0-rc1']);
@@ -151,6 +167,16 @@ describe('the release workflow tags and publishes on merge', () => {
 
   it('publishes the release instead of opening a draft', () => {
     expect(yml).not.toContain('--draft');
-    expect(yml).toContain('gh release create "$TAG" --verify-tag');
+    expect(yml).toContain('gh release create "$TAG"');
+  });
+
+  it('routes the decided tag through env and tags with an identity', () => {
+    expect(yml).toContain('DECISION: ${{ steps.decide.outputs.decision }}');
+    expect(yml).toContain('tag=${DECISION#release }');
+    expect(yml).toContain('-c user.name=keyflap-release');
+  });
+
+  it('marks prerelease tags as prereleases, not Latest', () => {
+    expect(yml).toContain('if [[ $TAG == *-* ]]; then flags+=(--prerelease); fi');
   });
 });

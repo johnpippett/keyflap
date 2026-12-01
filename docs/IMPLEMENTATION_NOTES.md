@@ -4387,15 +4387,20 @@ card's choice instead.
   `workflow_dispatch:` trigger. `decide` needs `contents: write` (the tag) and
   `actions: write` (the dispatch); its concurrency group `release-refs/heads/main`
   serializes back-to-back merges so two decide runs cannot pick the same version.
-- **Published, not draft.** The release job no longer opens a draft: `gh release
-  create` runs without `--draft`, so the installer serves the new version with no
-  owner click. A hand-pushed tag still starts the same published build. Everything
-  else about the build is unchanged: full `pnpm check` first, clean-tree check,
-  attestation, and failure leaves no release (fail closed). Known gap: the tag is
-  pushed before the release build proves the commit builds — if the build fails, the
-  tag stays on an unshipped commit (delete it and let the next merge re-tag) — and
-  `decide` runs as soon as the merge lands, not after main's CI finishes; the release
-  job re-runs the whole check suite itself, so a red main still publishes nothing.
+- **Published, not draft.** The release job no longer opens a draft: `gh release`
+  `create` runs without `--draft`, so the installer serves the new version with no
+  owner click. A prerelease tag (`vX.Y.Z-…`, still accepted by the tag check) publishes
+  with `--prerelease`, so a hand-pushed `rc` never becomes the `latest` release the
+  one-command installer downloads. A hand-pushed tag still starts the same published
+  build. Everything else about the build is unchanged: full `pnpm check` first,
+  clean-tree check, attestation, and failure leaves no release (fail closed). Known
+  gap: the tag is pushed before the release build proves the commit builds — if the
+  build fails, the tag stays on an unshipped commit (delete it and let the next merge
+  re-tag) — and `decide` runs as soon as the merge lands, not after main's CI
+  finishes; the release job re-runs the whole check suite itself, so a red main still
+  publishes nothing. The decide job tags with an explicit `git -c user.name/email`
+  identity (the runner has none) and reads the decision only through an `env:`
+  variable — a `${{ }}` expression inside `run:` is not expanded by bash.
 - **Version conflicts fail closed.** If the computed tag already exists (a hand-pushed
   tag raced the decide run), the script exits 1 and no release starts; the next merge
   decides again from the newer base.
