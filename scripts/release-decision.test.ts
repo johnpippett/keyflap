@@ -61,6 +61,30 @@ describe('invariant: a merged change that touches shipped code gets a next versi
     });
     expect(out).toBe('release v0.2.1\n');
   });
+  it('cuts a release when shipped source moves into a test directory', () => {
+    const f = fixture();
+    mkdirSync(join(f.repo, 'packages/core/test'), { recursive: true });
+    execFileSync('git', [
+      '-C',
+      f.repo,
+      'mv',
+      'packages/core/src/index.ts',
+      'packages/core/test/moved.ts',
+    ]);
+    execFileSync('git', [
+      '-C',
+      f.repo,
+      'commit',
+      '--quiet',
+      '-m',
+      'refactor: move helper into tests',
+    ]);
+    expect(decide(f.repo)).toEqual({
+      release: true,
+      tag: 'v0.2.1',
+      reason: 'shipped changes since v0.2.0',
+    });
+  });
 });
 
 describe('non-shipped merges cut no release', () => {
@@ -76,13 +100,40 @@ describe('non-shipped merges cut no release', () => {
     const f = fixture();
     f.commit({ 'packages/core/test/policy.test.ts': 'test\n' }, 'test: policy');
     f.commit({ 'packages/sources/test/fake-op.ts': 'fake\n' }, 'test: fake op');
+    f.commit({ 'packages/install/test/bootstrap.test.ts': 'test\n' }, 'test: bootstrap');
     expect(decide(f.repo).release).toBe(false);
   });
 
-  it('keeps runtime pins, page scripts and the lockfile shipped', () => {
+  it('skips isolation-harness and package-script changes that the bundle does not ship', () => {
+    const f = fixture();
+    f.commit(
+      {
+        'packages/isolation/container/Containerfile': 'FROM fedora:42\n',
+        'docs/IMPLEMENTATION_NOTES.md': 'note\n',
+      },
+      'chore: add isolation prerequisite',
+    );
+    f.commit({ 'packages/isolation/darwin/run-on-mac.sh': '#!/bin/sh\n' }, 'chore: mac harness');
+    f.commit({ 'packages/isolation/ci-job.yml': 'jobs:\n' }, 'chore: isolation ci');
+    f.commit({ 'packages/isolation/package.json': '{}\n' }, 'chore: isolation pkg');
+    f.commit({ 'packages/signer/scripts/update-psl.sh': '#!/bin/sh\n' }, 'chore: psl script');
+    expect(decide(f.repo).release).toBe(false);
+  });
+
+  it('keeps runtime pins, installer assets, package sources and the lockfile shipped', () => {
     expect(isShippedPath('packages/install/linux/runtime-pins.sh')).toBe(true);
+    expect(isShippedPath('packages/install/macos/install.sh')).toBe(true);
+    expect(isShippedPath('packages/install/bootstrap/install-keyflap.sh.in')).toBe(true);
     expect(isShippedPath('packages/approver/src/page/approval-check.js')).toBe(true);
     expect(isShippedPath('packages/core/src/index.ts')).toBe(true);
+    expect(isShippedPath('packages/core/package.json')).toBe(true);
+    expect(isShippedPath('pnpm-lock.yaml')).toBe(true);
+    expect(isShippedPath('packages/isolation/container/Containerfile')).toBe(false);
+    expect(isShippedPath('packages/isolation/darwin/run-on-mac.sh')).toBe(false);
+    expect(isShippedPath('packages/isolation/ci-job.yml')).toBe(false);
+    expect(isShippedPath('packages/isolation/package.json')).toBe(false);
+    expect(isShippedPath('packages/install/test/bootstrap.test.ts')).toBe(false);
+    expect(isShippedPath('packages/signer/scripts/update-psl.sh')).toBe(false);
     expect(isShippedPath('docs/ARCHITECTURE.md')).toBe(false);
     expect(isShippedPath('.github/workflows/release.yml')).toBe(false);
   });
@@ -139,14 +190,45 @@ describe('version bumps follow the commit subjects', () => {
     expect(() => decide(f.repo)).toThrow(/no stable v\* tag/);
   });
 
-  it('fails closed when the next tag already exists', () => {
+  it('allocates the next unused version when an off-main tag claims the next patch', () => {
     const f = fixture();
     execFileSync('git', ['-C', f.repo, 'checkout', '--quiet', '--detach']);
     f.commit({ 'packages/core/src/other.ts': 'elsewhere\n' }, 'fix: elsewhere');
     execFileSync('git', ['-C', f.repo, 'tag', 'v0.2.1']);
     execFileSync('git', ['-C', f.repo, 'checkout', '--quiet', '-']);
     f.commit({ 'packages/core/src/policy.ts': 'changed\n' }, 'fix: policy');
-    expect(() => decide(f.repo)).toThrow(/v0.2.1 already exists/);
+    expect(decide(f.repo)).toEqual({
+      release: true,
+      tag: 'v0.2.2',
+      reason: 'shipped changes since v0.2.0',
+    });
+    f.commit({ 'packages/core/src/policy.ts': 'changed again\n' }, 'fix: follow-up');
+    expect(decide(f.repo)).toEqual({
+      release: true,
+      tag: 'v0.2.2',
+      reason: 'shipped changes since v0.2.0',
+    });
+    execFileSync('git', ['-C', f.repo, 'tag', 'v0.2.2']);
+    f.commit({ 'packages/core/src/policy.ts': 'third\n' }, 'fix: third');
+    expect(decide(f.repo)).toEqual({
+      release: true,
+      tag: 'v0.2.3',
+      reason: 'shipped changes since v0.2.2',
+    });
+  });
+
+  it('preserves minor and major bumps above an off-main tag', () => {
+    const f = fixture();
+    execFileSync('git', ['-C', f.repo, 'checkout', '--quiet', '--detach']);
+    f.commit({ 'packages/core/src/other.ts': 'elsewhere\n' }, 'feat: off-main');
+    execFileSync('git', ['-C', f.repo, 'tag', 'v0.3.0']);
+    execFileSync('git', ['-C', f.repo, 'checkout', '--quiet', '-']);
+    f.commit({ 'packages/core/src/policy.ts': 'fix\n' }, 'fix: policy');
+    expect(decide(f.repo).tag).toBe('v0.3.1');
+    f.commit({ 'packages/core/src/feature.ts': 'feat\n' }, 'feat: new feature');
+    expect(decide(f.repo).tag).toBe('v0.4.0');
+    f.commit({ 'packages/core/src/api.ts': 'api\n' }, 'feat!: breaking');
+    expect(decide(f.repo).tag).toBe('v1.0.0');
   });
 });
 
@@ -174,6 +256,9 @@ describe('the release workflow tags and publishes on merge', () => {
     expect(yml).toContain('DECISION: ${{ steps.decide.outputs.decision }}');
     expect(yml).toContain('tag=${DECISION#release }');
     expect(yml).toContain('-c user.name=keyflap-release');
+    expect(yml).toContain('git push origin "refs/tags/$tag"');
+    expect(yml).not.toContain('git push --force');
+    expect(yml).not.toContain('git push -f');
   });
 
   it('marks prerelease tags as prereleases, not Latest', () => {

@@ -6,12 +6,13 @@ name: Release
 # attests them (Sigstore, keyless, through GitHub artifact attestations) and publishes the
 # GitHub Release. A release starts two ways: a tag pushed by hand, or the `decide` job that
 # runs on every push to main — it finds the newest stable v* tag, checks whether anything
-# shipped changed since (scripts/release-decision.ts: packages source and tests excluded,
-# plus the lockfile), computes the next version from the commit subjects (feat: minor,
-# breaking major, else patch), tags the merged head and dispatches this workflow at the new
-# tag. The tag push made with the workflow's own token does not start a workflow run
-# (GitHub skips runs its token triggered), which is why the dispatch is explicit.
-# A decide run that finds no shipped change ends without tagging. Verify a download:
+# shipped changed since (scripts/release-decision.ts: shipped package sources/manifests,
+# installer assets, and the lockfile; tests and the isolation harness excluded), computes
+# the next unused version from the commit subjects (feat: minor, breaking major, else
+# patch), tags the merged head and dispatches this workflow at the new tag. The tag push
+# made with the workflow's own token does not start a workflow run (GitHub skips runs its
+# token triggered), which is why the dispatch is explicit. A decide run that finds no
+# shipped change ends without tagging. Verify a download:
 # docs/integrations/service-mode.md, "Install from a release".
 on:
   push:

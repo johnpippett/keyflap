@@ -4372,11 +4372,13 @@ DECISIONS.md, which is private and not on the dev machine.)
 - **`decide` job (`release.yml`) + `scripts/release-decision.ts`.** On every push to
   main, `decide` finds the newest stable `vX.Y.Z` tag merged into HEAD (prerelease
   suffixes ignored as a base), and asks whether anything **shipped** changed since:
-  `packages/` source with every `*/test/` and `*.test.*` path excluded, plus
-  `pnpm-lock.yaml`. Docs, workflow, script and test-only merges cut nothing. Version:
-  patch by default, minor for a `feat:` subject, major for `!` or a
-  `BREAKING CHANGE:` footer; from v0.2.0 the first automatic tag is `v0.2.1`. The
-  decision logic is a plain Node script run by the workflow and covered by
+  shipped package `src/` and `package.json` files (excluding `packages/isolation/`,
+  `*/test/`, and `*.test.*`), installer inputs under `packages/install/{linux,macos,bootstrap}/`,
+  and `pnpm-lock.yaml`. The diff uses `--no-renames` so moving shipped source into a test
+  directory still triggers a release. Docs, workflow, script, isolation-harness, and
+  test-only merges cut nothing. Version: patch by default, minor for a `feat:` subject,
+  major for `!` or a `BREAKING CHANGE:` footer; from v0.2.0 the first automatic tag is
+  `v0.2.1`. The decision logic is a plain Node script run by the workflow and covered by
   `scripts/release-decision.test.ts` against real git fixtures.
 - **The dispatch, not the tag push.** `decide` pushes the annotated tag with the
   default workflow token, then starts the release workflow itself with
@@ -4400,6 +4402,10 @@ DECISIONS.md, which is private and not on the dev machine.)
   publishes nothing. The decide job tags with an explicit `git -c user.name/email`
   identity (the runner has none) and reads the decision only through an `env:`
   variable — a `${{ }}` expression inside `run:` is not expanded by bash.
-- **Version conflicts fail closed.** If the computed tag already exists (a hand-pushed
-  tag raced the decide run), the script exits 1 and no release starts; the next merge
-  decides again from the newer base.
+- **Off-main tags and concurrent push races.** Change detection compares against the
+  newest stable tag reachable from HEAD (`--merged HEAD`), while version allocation starts
+  from the highest existing stable tag in the repository. A manual stable tag pushed from
+  a separate branch therefore never strands later main merges on a repeated collision;
+  instead, main allocates the next higher unused version that preserves the required bump.
+  A real race (a tag pushed to origin after checkout) still fails closed at
+  `git push origin refs/tags/$tag` (no `--force`), before `gh workflow run` executes.
