@@ -125,6 +125,20 @@ describe('keyflap policy / status / audit', () => {
     expect(new AuditLog(db).all().at(-1)?.event_type).toBe('policy.removed');
   });
 
+  it('removes a stored policy rule whose domain later became a public suffix', async () => {
+    db.prepare(
+      `INSERT INTO policies (origin_pattern, agent_id, mode, updated_at) VALUES ('tnas.online', '*', 'deny', 1)`,
+    ).run();
+    const tenant = { origin: 'https://tenant.tnas.online', host: 'tenant.tnas.online' };
+    expect(store.resolve(agentId, tenant).mode).toBe('deny');
+    expect((await cli('policy', 'set', 'tnas.online', '--deny')).code).toBe(1);
+    const removed = await cli('policy', 'remove', 'tnas.online');
+    expect(removed.code).toBe(0);
+    expect(removed.stdout).toContain('Removed the rule for tnas.online.');
+    expect(store.resolve(agentId, tenant).mode).toBe('ask');
+    expect((await cli('policy', 'remove', 'tnas.online')).code).toBe(1);
+  });
+
   it('status and audit verify / tail; a broken chain is reported and exits 1', async () => {
     const s = await cli('status');
     expect(s.code).toBe(0);

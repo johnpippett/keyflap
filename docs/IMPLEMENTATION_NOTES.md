@@ -3,6 +3,27 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Weekly dependency and Public Suffix List updates (2026-11-29)
+
+This update changes `tldts`, the signer Public Suffix List snapshot, `express`, and policy
+removal for newly listed suffixes:
+
+- `tldts` changes from `7.6.2` to `7.6.4` in `packages/core/package.json`. This matches the
+  signer snapshot so the core and signer agree on every rule in the list.
+- `packages/signer/src/psl/public_suffix_list.dat` updates from `2026-11-26_18-39-01_UTC`
+  to `2026-11-29_08-21-45_UTC`. This snapshot adds 10 private suffixes and removes no rules.
+- `PolicyStore.remove` now canonicalizes patterns without re-running the new-rule suffix
+  check. Owners can still delete stored rules for domains that later become public suffixes,
+  while `PolicyStore.set` continues to reject public suffixes.
+- `express` changes from `5.2.1` to `5.3.0` inside the existing `@modelcontextprotocol/sdk`
+  range. This release stops `res.send()` from sending conflicting `Content-Length` and
+  `Transfer-Encoding` headers. It also updates `content-disposition` to `2.0.1` and
+  `content-type` to `2.1.0`.
+
+Run `pnpm check:static`, `pnpm audit`, `pnpm test:unit`, and `pnpm test:e2e` under
+Node 22.23.5 to verify this change. Revert the commit to restore the previous lockfile and
+snapshot without data migration.
+
 ## Playwright 1.65.1, Chrome for Testing 159.0.8154.33, and Node 24/26 floors (2026-11-26)
 
 - Playwright moves from `1.64.1` (Chromium revision `1248`) to `1.65.1` (revision `1255`)

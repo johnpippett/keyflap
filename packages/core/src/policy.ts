@@ -55,7 +55,7 @@ function validHost(h: string): boolean {
   );
 }
 
-export function normalizePattern(input: string): string {
+export function canonicalizePattern(input: string): string {
   if (typeof input !== 'string') throw new PolicyError('site must be a string');
   const raw = input.trim();
   if (raw.length === 0 || raw.length > 300) throw new PolicyError('site must not be empty');
@@ -91,12 +91,17 @@ export function normalizePattern(input: string): string {
     throw new PolicyError(`not a valid domain: "${raw}"`);
   }
   if (!validHost(host)) throw new PolicyError(`not a valid domain: "${raw}"`);
-  if (registrableDomain(host) === null) {
+  return host;
+}
+
+export function normalizePattern(input: string): string {
+  const pattern = canonicalizePattern(input);
+  if (!isOriginPattern(pattern) && registrableDomain(pattern) === null) {
     throw new PolicyError(
-      `"${host}" is a public suffix or has no registrable domain; name a site such as example.com`,
+      `"${pattern}" is a public suffix or has no registrable domain; name a site such as example.com`,
     );
   }
-  return host;
+  return pattern;
 }
 
 export const isOriginPattern = (p: string) => p.includes('://');
@@ -289,7 +294,7 @@ export class PolicyStore {
   }
 
   remove(patternInput: string, agentId: string): boolean {
-    const pattern = normalizePattern(patternInput);
+    const pattern = canonicalizePattern(patternInput);
     const r = this.db
       .prepare('DELETE FROM policies WHERE origin_pattern = ? AND agent_id = ?')
       .run(pattern, agentId);

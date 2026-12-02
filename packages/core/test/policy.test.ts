@@ -238,4 +238,22 @@ describe('PolicyStore (SQLite, read on every resolve)', () => {
     expect(store.get('example.com', 'a1')?.allowForMs).toBe(60_000);
     db.close();
   });
+
+  it('removes a rule persisted before its domain became a public suffix, while still refusing new ones', () => {
+    const db = openDb(join(tmpDir(), 'db.sqlite'));
+    const store = new PolicyStore(db);
+    db.prepare(
+      `INSERT INTO policies (origin_pattern, agent_id, mode, updated_at) VALUES ('tnas.online', '*', 'deny', 1)`,
+    ).run();
+    const tenant = target('https://tenant.tnas.online');
+    expect(store.resolve('a1', tenant).mode).toBe('deny');
+    expect(() => store.set('tnas.online', ALL_AGENTS, { mode: 'deny' })).toThrow(/public suffix/);
+    expect(store.remove('tnas.online', 'a1')).toBe(false);
+    expect(store.remove('TNAS.ONLINE.', ALL_AGENTS)).toBe(true);
+    expect(store.remove('tnas.online', ALL_AGENTS)).toBe(false);
+    expect(store.resolve('a1', tenant).mode).toBe('ask');
+    expect(() => store.remove('*.tnas.online', ALL_AGENTS)).toThrow(/wildcards/);
+    expect(() => store.remove('http://tnas.online', ALL_AGENTS)).toThrow(/https/);
+    db.close();
+  });
 });
