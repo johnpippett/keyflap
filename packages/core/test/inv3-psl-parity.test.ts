@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { domainToASCII } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   registrableDomain as signerRegistrableDomain,
@@ -7,6 +9,19 @@ import {
   registrableDomain as coreRegistrableDomain,
   rpIdAllowedForHost as coreRpIdAllowed,
 } from '../src/origin.ts';
+
+const NEW_PRIVATE_SUFFIXES = [
+  'agental.site',
+  'aiwebinfra.app',
+  'deed.page',
+  'deepdynamic.space',
+  'eureka.zone',
+  'freshasite.com',
+  'lambforge.app',
+  'runable.site',
+  'runable.tech',
+  'tnas.online',
+];
 
 const HOSTS = [
   'example.com',
@@ -72,6 +87,7 @@ const HOSTS = [
   `${'a.'.repeat(130)}com`,
   'münchen.de',
   'xn--mnchen-3ya.de',
+  ...NEW_PRIVATE_SUFFIXES.flatMap((suffix) => [suffix, `tenant.${suffix}`, `a.tenant.${suffix}`]),
 ];
 
 const unrelated = [
@@ -112,5 +128,43 @@ describe('invariant 3: the signer applies the same public suffix rules as the co
     expect(coreRegistrableDomain('www.bbc.co.uk')).toBe('bbc.co.uk');
     expect(coreRegistrableDomain('a.victim.github.io')).toBe('victim.github.io');
     expect(coreRegistrableDomain('co.uk')).toBeNull();
+  });
+
+  it.each(NEW_PRIVATE_SUFFIXES)('both sides scope tenants under new suffix %j', (suffix) => {
+    const tenant = `tenant.${suffix}`;
+    expect(coreRegistrableDomain(suffix)).toBeNull();
+    expect(signerRegistrableDomain(suffix)).toBeNull();
+    expect(coreRegistrableDomain(tenant)).toBe(tenant);
+    expect(signerRegistrableDomain(tenant)).toBe(tenant);
+    expect(coreRegistrableDomain(`app.${tenant}`)).toBe(tenant);
+    expect(signerRegistrableDomain(`app.${tenant}`)).toBe(tenant);
+    expect(coreRpIdAllowed(suffix, tenant)).toBe(false);
+    expect(signerRpIdAllowed(suffix, tenant)).toBe(false);
+    expect(coreRpIdAllowed(tenant, `app.${tenant}`)).toBe(true);
+    expect(signerRpIdAllowed(tenant, `app.${tenant}`)).toBe(true);
+  });
+
+  it('matches across every rule in the signer Public Suffix List snapshot', () => {
+    const text = readFileSync(
+      new URL('../../signer/src/psl/public_suffix_list.dat', import.meta.url),
+      'utf8',
+    );
+    const mismatches: { rule: string; host: string; signer: string | null; core: string | null }[] =
+      [];
+    for (const raw of text.split('\n')) {
+      const rule = raw.trim().split(/\s/)[0] ?? '';
+      if (rule === '' || rule.startsWith('//')) continue;
+      let body = rule;
+      if (body.startsWith('!')) body = body.slice(1);
+      else if (body.startsWith('*.')) body = `sub.${body.slice(2)}`;
+      const ascii = domainToASCII(body);
+      if (!ascii) continue;
+      for (const host of [ascii, `tenant.${ascii}`]) {
+        const signer = signerRegistrableDomain(host);
+        const core = coreRegistrableDomain(host);
+        if (signer !== core) mismatches.push({ rule, host, signer, core });
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 });

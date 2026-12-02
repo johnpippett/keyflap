@@ -17,7 +17,7 @@
     "@aab/shim": "workspace:*",
     "@aab/signer": "workspace:*",
     "playwright": "1.65.1",
-    "tldts": "7.6.3"
+    "tldts": "7.6.4"
   },
   "devDependencies": {
     "@aab/sources": "workspace:*",

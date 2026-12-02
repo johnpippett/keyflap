@@ -129,6 +129,7 @@ export {
 export {
   ALL_AGENTS,
   ALLOW_FOR_MAX_MS,
+  canonicalizePattern,
   type EffectivePolicy,
   normalizePattern,
   PolicyError,
