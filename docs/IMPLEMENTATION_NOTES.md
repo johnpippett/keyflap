@@ -4382,3 +4382,51 @@ otherwise.
   owner's call. `grants.test.ts` had to change how it builds grants, because its helper set the
   removed fields and a window grant can no longer be `armed`; every assertion is unchanged.
   Table test: `grant-states.test.ts`.
+
+## Releases are cut automatically on merge (2026-11-30)
+
+The owner chose this on 2026-11-30: releases were falling behind because nothing
+created a tag — the release workflow started only on a hand-pushed one, so v0.2.0
+stayed 11 merged changes behind main. (The dated entry for this decision is in
+DECISIONS.md, which is private and not on the dev machine.)
+
+- **`decide` job (`release.yml`) + `scripts/release-decision.ts`.** On every push to
+  main, `decide` finds the newest stable `vX.Y.Z` tag merged into HEAD (prerelease
+  suffixes ignored as a base), and asks whether anything **shipped** changed since:
+  shipped package `src/` and `package.json` files (excluding `packages/isolation/`,
+  `*/test/`, and `*.test.*`), installer inputs under `packages/install/{linux,macos,bootstrap}/`,
+  and `pnpm-lock.yaml`. The diff uses `--no-renames` so moving shipped source into a test
+  directory still triggers a release. Docs, workflow, script, isolation-harness, and
+  test-only merges cut nothing. Version: patch by default, minor for a `feat:` subject,
+  major for `!` or a `BREAKING CHANGE:` footer; from v0.2.0 the first automatic tag is
+  `v0.2.1`. The decision logic is a plain Node script run by the workflow and covered by
+  `scripts/release-decision.test.ts` against real git fixtures.
+- **The dispatch, not the tag push.** `decide` pushes the annotated tag with the
+  default workflow token, then starts the release workflow itself with
+  `gh workflow run release.yml --ref <tag>`. A tag pushed with `GITHUB_TOKEN` does not
+  start a workflow run (GitHub skips events its own token created);
+  `workflow_dispatch` is the documented exception, which is why the workflow gained a
+  `workflow_dispatch:` trigger. `decide` needs `contents: write` (the tag) and
+  `actions: write` (the dispatch); its concurrency group `release-refs/heads/main`
+  serializes back-to-back merges so two decide runs cannot pick the same version.
+- **Published, not draft.** The release job no longer opens a draft: `gh release`
+  `create` runs without `--draft`, so the installer serves the new version with no
+  owner click. A prerelease tag (`vX.Y.Z-…`, still accepted by the tag check) publishes
+  with `--prerelease`, so a hand-pushed `rc` never becomes the `latest` release the
+  one-command installer downloads. A hand-pushed tag still starts the same published
+  build. Everything else about the build is unchanged: full `pnpm check` first,
+  clean-tree check, attestation, and failure leaves no release (fail closed). Known
+  gap: the tag is pushed before the release build proves the commit builds — if the
+  build fails, the tag stays on an unshipped commit (delete it and let the next merge
+  re-tag) — and `decide` runs as soon as the merge lands, not after main's CI
+  finishes; the release job re-runs the whole check suite itself, so a red main still
+  publishes nothing. The decide job tags with an explicit `git -c user.name/email`
+  identity (the runner has none) and reads the decision only through an `env:`
+  variable — a `${{ }}` expression inside `run:` is not expanded by bash.
+- **Off-main tags and concurrent push races.** Change detection compares against the
+  newest stable tag reachable from HEAD (`--merged HEAD`), while version allocation starts
+  from the highest existing stable tag in the repository. A manual stable tag pushed from
+  a separate branch therefore never strands later main merges on a repeated collision;
+  instead, main allocates the next higher unused version that preserves the required bump.
+  A real race (a tag pushed to origin after checkout) still fails closed at
+  `git push origin refs/tags/$tag` (no `--force`), before `gh workflow run` executes.
