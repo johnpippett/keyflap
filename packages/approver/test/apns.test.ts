@@ -18,17 +18,18 @@ async function fakeApns(
   reply: (h: IncomingHttpHeaders) => { status: number; body?: unknown },
 ): Promise<{ server: Http2Server; url: string; seen: Seen[] }> {
   const seen: Seen[] = [];
-  const server = createServer();
-  server.on('stream', (stream, headers) => {
+  const server = createServer((request, response) => {
+    const { headers } = request;
     let body = '';
-    stream.on('data', (c) => {
+    request.on('data', (c) => {
       body += c;
     });
-    stream.on('end', () => {
+    request.on('end', () => {
       seen.push({ headers, body });
       const r = reply(headers);
-      stream.respond({ ':status': r.status, 'content-type': 'application/json' });
-      stream.end(r.body === undefined ? undefined : JSON.stringify(r.body));
+      response.writeHead(r.status, { 'content-type': 'application/json' });
+      if (r.body === undefined) response.end();
+      else response.end(JSON.stringify(r.body));
     });
   });
   const port = await new Promise<number>((resolve) =>

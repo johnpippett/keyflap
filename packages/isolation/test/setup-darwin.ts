@@ -244,7 +244,7 @@ export async function setupDarwin(
     ]);
 
     const launcher = `${rel}/keyflap-launch`;
-    const nodeTarball = `${rel}/${must(h, `ls ${rel} | grep '^node-v22.*-darwin-arm64.tar.xz$'`).trim()}`;
+    const nodeTarball = `${rel}/${must(h, `ls ${rel} | grep '^node-v26.*-darwin-arm64.tar.xz$'`).trim()}`;
     const before = snapshot(h);
     const upgrade = h.exec(
       [

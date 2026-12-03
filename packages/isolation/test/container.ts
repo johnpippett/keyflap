@@ -47,7 +47,7 @@ export function ensureImage(rt: Runtime): string {
 }
 
 export function hostNodeDir(): string {
-  if (!process.version.startsWith('v22.')) throw new Error('run the isolation tests with Node 22');
+  if (!process.version.startsWith('v26.')) throw new Error('run the isolation tests with Node 26');
   return dirname(dirname(realpathSync(process.execPath)));
 }
 

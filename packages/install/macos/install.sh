@@ -14,7 +14,7 @@
 #     re-run only missing attributes are added and a mismatch is an error (TCC forbids
 #     re-setting them);
 #   - root-owned code and runtime in /opt/keyflap: the bundle copied with fresh root-owned
-#     inodes, a pinned Node 22 (checksum-verified), Playwright's Chromium 1255 (the full
+#     inodes, a pinned Node 26 (checksum-verified), Playwright's Chromium 1255 (the full
 #     browser; it runs headless with its own sandbox on), and keyflap-launch, the small program
 #     that hands launchd's sockets to each service the way systemd does. The quarantine
 #     attribute is stripped from every copy before anything in it runs: Gatekeeper blocks a
@@ -289,9 +289,9 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             (connect or change one without re-installing: sudo keyflap
                             password-source add proton-pass|1password)
   --ephemeral-browser       don't save the agents' browser sessions across restarts
-  --node-tarball FILE       use this node-v22.23.5-darwin-arm64.tar.xz (still checksum-verified;
+  --node-tarball FILE       use this node-v26.14.0-darwin-arm64.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
-  --node-dir DIR            copy this Node 22 install instead (offline/tests; you vouch for it)
+  --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)
   --browsers-dir DIR        copy the browser layout from DIR instead of downloading
                             (offline/tests; you vouch for its Chrome version)
   --no-start                install everything but don't start the services (they start at
@@ -733,7 +733,7 @@ fi
 dequarantine "$stage/node"
 node_version=$("$stage/node/bin/node" --version)
 if [[ -n $node_dir ]]; then
-  [[ $node_version == v22.* ]] || die "the runtime is not Node 22"
+  [[ $node_version == v${NODE_VERSION%%.*}.* ]] || die "the runtime is not Node ${NODE_VERSION%%.*}"
   [[ $node_version == "v$NODE_VERSION" ]] || echo "install: warning: --node-dir runs $node_version, not the pinned v$NODE_VERSION" >&2
 else
   [[ $node_version == "v$NODE_VERSION" ]] || die "the runtime is not Node $NODE_VERSION"

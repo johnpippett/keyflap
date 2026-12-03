@@ -189,7 +189,7 @@ to `.github/workflows/`.
   `@ts-*`), and those are capped by `pnpm check:escapes`. The removed comments are in git history
   at `9ed3308`.
 
-- TypeScript run directly by Node 22 type stripping — no build step. That means:
+- TypeScript runs directly with Node.js type stripping — no build step. That means:
   relative imports end in `.ts`; **erasable syntax only** (no enums, namespaces, or
   constructor parameter properties); use `import type` for types.
 - The product and command are `keyflap`. Leftover `aab` names are deliberate: the `aab-…-v1`

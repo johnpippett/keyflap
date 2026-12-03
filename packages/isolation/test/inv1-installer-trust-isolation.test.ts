@@ -34,7 +34,7 @@ function installer(extra: string[]): string[] {
   }
   const rel = env.darwin?.dir as string;
   const tarball = host()
-    .exec(['sh', '-c', `ls ${rel} | grep '^node-v22.*-darwin-arm64.tar.xz$'`], { check: true })
+    .exec(['sh', '-c', `ls ${rel} | grep '^node-v26.*-darwin-arm64.tar.xz$'`], { check: true })
     .stdout.trim();
   return [
     'bash',

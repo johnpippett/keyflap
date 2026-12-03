@@ -55,7 +55,7 @@ done
 if [[ $release -eq 0 && ( -n $version || -n $arch_opt || -n $os_opt || -n $node_cache || -n $launcher ) ]]; then
   die "--version, --os, --arch, --node-cache and --launcher need --release"
 fi
-command -v pnpm >/dev/null || die "pnpm not on PATH (corepack enable)"
+command -v pnpm >/dev/null || die "pnpm not on PATH (install the version in package.json)"
 
 revision=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
 dirty=0

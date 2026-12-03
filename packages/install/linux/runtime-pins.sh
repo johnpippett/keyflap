@@ -6,10 +6,10 @@
 # CHROMIUM_REVISION together with Playwright (CLAUDE.md: pinned to 1.65.1 / 1255);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
 # shellcheck shell=bash disable=SC2034
-NODE_VERSION=22.23.5
-NODE_SHA256_linux_x64=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
-NODE_SHA256_linux_arm64=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09
-NODE_SHA256_darwin_arm64=d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f
+NODE_VERSION=26.14.0
+NODE_SHA256_linux_x64=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
+NODE_SHA256_linux_arm64=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b
+NODE_SHA256_darwin_arm64=57b68150e469154b550b3c7cc37311c53daeeb8517641d601e40c53e4c8ce26a
 CHROMIUM_REVISION=1255
 # The Chrome for Testing build put inside Playwright's revision directories: 159.0.8154.33
 # updates the 159.0.8154 branch ahead of Playwright 1.65.1's bundled 159.0.8154.6. Independent

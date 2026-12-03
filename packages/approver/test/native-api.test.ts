@@ -158,19 +158,19 @@ describe('native iOS approver API', () => {
     let apns: ApnsSender | undefined;
     sender = undefined;
     if (withApns) {
-      const h2 = createH2Server();
-      apnsServer = h2;
-      h2.on('stream', (stream, headers) => {
+      const h2 = createH2Server((req, res) => {
+        const { headers } = req;
         let body = '';
-        stream.on('data', (c) => {
+        req.on('data', (c) => {
           body += c;
         });
-        stream.on('end', () => {
+        req.on('end', () => {
           apnsSeen.push({ path: String(headers[':path']), headers, body });
-          stream.respond({ ':status': 200 });
-          stream.end();
+          res.writeHead(200);
+          res.end();
         });
       });
+      apnsServer = h2;
       const apnsPort = await new Promise<number>((resolve) => {
         h2.listen(0, '127.0.0.1', () => resolve((h2.address() as { port: number }).port));
       });
