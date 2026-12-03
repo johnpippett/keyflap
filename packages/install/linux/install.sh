@@ -344,6 +344,10 @@ fi
 if [[ -n $node_dir ]]; then
   [[ -x $node_dir/bin/node ]] || problem "--node-dir $node_dir has no bin/node"
 else
+  if ! ldconfig -p 2>/dev/null | awk '$1 == "libatomic.so.1" { found=1 } END { exit !found }'; then
+    problem "Node $NODE_VERSION needs libatomic.so.1. Install libatomic1 on Debian/Ubuntu,
+    or libatomic on Fedora and Arch, then re-run."
+  fi
   if [[ -n $node_tarball ]]; then
     [[ -f $node_tarball ]] || problem "--node-tarball $node_tarball is not a file"
   else

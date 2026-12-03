@@ -74,10 +74,11 @@ setup. These are the same steps by hand.
 
 ### On Linux
 
-You need Linux on x86_64 or aarch64 with systemd ≥ 250 (`systemd-creds`), `xz`, and Xvfb
-(below; or install with `--headless`). The installer checks all of this first and changes
-nothing if something is missing. It downloads one thing: Playwright's Chromium 1255 for
-your architecture (Node 26.14.0 is in the tarball).
+You need Linux on x86_64 or aarch64 with systemd ≥ 250 (`systemd-creds`) and `xz`. The
+bundled Node.js needs `libatomic.so.1`: install `libatomic1` on Debian or Ubuntu, or `libatomic`
+on Fedora and Arch. You also need Xvfb unless you install with `--headless`.
+The installer checks these prerequisites before it changes the system. It downloads Chromium
+1255 for your architecture. The release tarball already contains Node.js 26.14.0.
 
 Set up the phone approver origin first (example: Tailscale; see
 [phone-approver.md](phone-approver.md)):

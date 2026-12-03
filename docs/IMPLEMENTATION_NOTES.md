@@ -8,7 +8,8 @@ from or tightens the design. Keep this current.
 Linux and macOS installers, the demo image, and CI use Node.js 26.14.0. The installers and
 release builder share the SHA-256 pins for the official archives. The demo checks its own
 archive and installs the pnpm version in `package.json` with npm because Node.js 26 does not
-include Corepack.
+include Corepack. The Linux installer checks for `libatomic.so.1` before it stops services
+or creates service users. The Linux isolation image installs that library.
 
 The workspace uses `@types/node` 26. The source-install Node.js minimums and the approval
 signature format do not change. Run `pnpm check` and `pnpm test:isolation` on Node.js 26.14.0.
