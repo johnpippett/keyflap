@@ -153,6 +153,7 @@ function tokenizeJs(src: string): JsToken[] {
       } else if (c === '`') {
         advance();
         tokens.push({ kind: 'literal', value: '``', line: startLine });
+        regexOk = false;
         return;
       } else if (c === '$' && src[i + 1] === '{') {
         advance(2);
@@ -163,6 +164,7 @@ function tokenizeJs(src: string): JsToken[] {
         advance();
       }
     }
+    regexOk = false;
   };
 
   const scanQuoted = (quote: string) => {
@@ -236,7 +238,6 @@ function tokenizeJs(src: string): JsToken[] {
     } else if (c === '`') {
       advance();
       scanTemplate();
-      regexOk = false;
     } else if (c === '/') {
       if (regexOk && tryScanRegex()) {
         regexOk = false;
@@ -256,7 +257,6 @@ function tokenizeJs(src: string): JsToken[] {
       advance();
       if (frame === 'template') {
         scanTemplate();
-        regexOk = false;
       } else {
         regexOk = true;
       }

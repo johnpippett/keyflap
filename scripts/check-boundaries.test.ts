@@ -41,7 +41,8 @@ function makeBoundaryFixture(options: FixtureOptions = {}): string {
     [
       '(() => {',
       '  const note = \'import foo from "bar"; require("fs")\';',
-      '  void note;',
+      '  const re = `${/import/}`;',
+      '  void [note, re];',
       '})();',
     ].join('\n');
 
