@@ -164,27 +164,48 @@ function checkIsolationContainer(
   }
 }
 
-function checkIsolationPlatform(
+function checkIsolationTestFiles(
   resolvedRoot: string,
   chromiumRevision: string,
   errors: string[],
 ): void {
-  const label = 'packages/isolation/test/platform.ts';
-  const source = readOptionalFile(join(resolvedRoot, label), label, errors);
-  if (source === undefined) {
+  const platformLabel = 'packages/isolation/test/platform.ts';
+  const platformSource = readOptionalFile(join(resolvedRoot, platformLabel), platformLabel, errors);
+  if (platformSource !== undefined) {
+    const platformMatches = [...platformSource.matchAll(/\bchromium-(\d+)\b/g)];
+    if (platformMatches.length === 0) {
+      errors.push(`${platformLabel}: missing chromium-${chromiumRevision}`);
+    } else {
+      for (const match of platformMatches) {
+        const actual = match[1] ?? '';
+        if (actual !== chromiumRevision) {
+          errors.push(
+            `${platformLabel}: found chromium-${actual}, expected chromium-${chromiumRevision}`,
+          );
+        }
+      }
+    }
+  }
+
+  const isolationTestDir = join(resolvedRoot, 'packages/isolation/test');
+  if (!existsSync(isolationTestDir) || !statSync(isolationTestDir).isDirectory()) {
     return;
   }
 
-  const matches = [...source.matchAll(/\bchromium-([^\s/'"]+)/g)];
-  if (matches.length === 0) {
-    errors.push(`${label}: missing chromium-${chromiumRevision}`);
-    return;
-  }
+  const tsFiles = readdirSync(isolationTestDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts') && entry.name !== 'platform.ts')
+    .map((entry) => entry.name)
+    .sort(compareAscii);
 
-  for (const match of matches) {
-    const actual = match[1] ?? '';
-    if (actual !== chromiumRevision) {
-      errors.push(`${label}: found chromium-${actual}, expected chromium-${chromiumRevision}`);
+  for (const fileName of tsFiles) {
+    const label = `packages/isolation/test/${fileName}`;
+    const source = readFileSync(join(isolationTestDir, fileName), 'utf8');
+    const matches = [...source.matchAll(/\bchromium-(\d+)\b/g)];
+    for (const match of matches) {
+      const actual = match[1] ?? '';
+      if (actual !== chromiumRevision) {
+        errors.push(`${label}: found chromium-${actual}, expected chromium-${chromiumRevision}`);
+      }
     }
   }
 }
@@ -228,7 +249,7 @@ export function checkPins(rootDir: string): PinCheckResult {
 
   if (chromiumRevision.length > 0) {
     checkIsolationContainer(resolvedRoot, chromiumRevision, errors);
-    checkIsolationPlatform(resolvedRoot, chromiumRevision, errors);
+    checkIsolationTestFiles(resolvedRoot, chromiumRevision, errors);
   }
 
   return {

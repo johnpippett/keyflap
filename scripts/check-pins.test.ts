@@ -24,6 +24,7 @@ interface FixturePins {
   isolationContainerRevision?: string;
   isolationLinuxRevision?: string;
   isolationDarwinRevision?: string;
+  isolationSiblingRevision?: string;
 }
 
 function writeFixtureFile(root: string, relPath: string, content: string): void {
@@ -44,6 +45,7 @@ function makePinFixture(overrides: FixturePins = {}): string {
   const isolationContainerRevision = overrides.isolationContainerRevision ?? runtimeChromium;
   const isolationLinuxRevision = overrides.isolationLinuxRevision ?? runtimeChromium;
   const isolationDarwinRevision = overrides.isolationDarwinRevision ?? runtimeChromium;
+  const isolationSiblingRevision = overrides.isolationSiblingRevision ?? runtimeChromium;
 
   writeFixtureFile(
     root,
@@ -82,7 +84,10 @@ function makePinFixture(overrides: FixturePins = {}): string {
   writeFixtureFile(
     root,
     'packages/isolation/test/container.ts',
-    `export const CHROMIUM_REVISION = '${isolationContainerRevision}';\n`,
+    [
+      `export const CHROMIUM_REVISION = '${isolationContainerRevision}';`,
+      'export const BROWSER_DIR = `chromium-$' + '{CHROMIUM_REVISION}`;',
+    ].join('\n'),
   );
   writeFixtureFile(
     root,
@@ -91,6 +96,11 @@ function makePinFixture(overrides: FixturePins = {}): string {
       `const LINUX_CHROME = '/opt/keyflap/browsers/chromium-${isolationLinuxRevision}/chrome-linux64/chrome';`,
       `const DARWIN_CHROME = '/opt/keyflap/browsers/chromium-${isolationDarwinRevision}/chrome-mac-arm64/Google Chrome for Testing.app';`,
     ].join('\n'),
+  );
+  writeFixtureFile(
+    root,
+    'packages/isolation/test/setup-darwin.ts',
+    `const CACHE = 'Library/Caches/ms-playwright/chromium-${isolationSiblingRevision}';\n`,
   );
 
   return root;
@@ -122,6 +132,7 @@ describe('check-pins', () => {
       containerfileTag: 'v1.98.0-noble',
       isolationContainerRevision: '8888',
       isolationDarwinRevision: '8888',
+      isolationSiblingRevision: '7777',
     });
 
     const result = checkPins(root);
@@ -134,6 +145,7 @@ describe('check-pins', () => {
       'demo/Containerfile: playwright image tag is v1.98.0-noble, expected v1.99.0-noble',
       'packages/isolation/test/container.ts: CHROMIUM_REVISION is 8888, expected 9999',
       'packages/isolation/test/platform.ts: found chromium-8888, expected chromium-9999',
+      'packages/isolation/test/setup-darwin.ts: found chromium-7777, expected chromium-9999',
     ]);
   });
 

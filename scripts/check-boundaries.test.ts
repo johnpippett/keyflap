@@ -17,6 +17,7 @@ afterAll(() => {
 
 interface FixtureOptions {
   signerManifest?: Record<string, unknown>;
+  sourcesManifest?: Record<string, unknown>;
   webauthnOverride?: string;
 }
 
@@ -36,6 +37,10 @@ function makeBoundaryFixture(options: FixtureOptions = {}): string {
       '@aab/sources': 'workspace:*',
     },
   };
+  const sourcesManifest = options.sourcesManifest ?? {
+    name: '@aab/sources',
+    dependencies: {},
+  };
   const webauthnOverride =
     options.webauthnOverride ??
     [
@@ -47,6 +52,7 @@ function makeBoundaryFixture(options: FixtureOptions = {}): string {
     ].join('\n');
 
   writeFixtureFile(root, 'packages/signer/package.json', JSON.stringify(signerManifest, null, 2));
+  writeFixtureFile(root, 'packages/sources/package.json', JSON.stringify(sourcesManifest, null, 2));
   writeFixtureFile(root, 'packages/shim/src/page/webauthn-override.js', webauthnOverride);
 
   return root;
@@ -68,19 +74,20 @@ describe('check-boundaries', () => {
     });
   });
 
-  it('fails when packages/signer/package.json declares a non-workspace or npm dependency', () => {
+  it('fails when packages/signer/package.json declares non-sources or non-workspace dependencies', () => {
     const root = makeBoundaryFixture({
       signerManifest: {
         name: '@aab/signer',
         dependencies: {
-          '@aab/sources': 'workspace:*',
+          '@aab/core': 'workspace:*',
+          '@aab/sources': '^1.0.0',
           zod: '^3.23.0',
         },
         devDependencies: {
           vitest: '^5.1.2',
         },
         peerDependencies: {
-          '@aab/core': '^1.0.0',
+          '@aab/shim': 'workspace:*',
         },
         optionalDependencies: {
           fsevents: '^2.3.3',
@@ -91,10 +98,41 @@ describe('check-boundaries', () => {
     const result = checkBoundaries(root);
     expect(result.ok).toBe(false);
     expect(result.errors).toEqual([
-      'packages/signer/package.json: dependencies.zod is not an @aab/* workspace package',
-      'packages/signer/package.json: devDependencies.vitest is not an @aab/* workspace package',
-      'packages/signer/package.json: peerDependencies.@aab/core must use a workspace: specifier, got "^1.0.0"',
-      'packages/signer/package.json: optionalDependencies.fsevents is not an @aab/* workspace package',
+      'packages/signer/package.json: dependencies.@aab/core is not allowed (only @aab/sources is permitted)',
+      'packages/signer/package.json: dependencies.@aab/sources must use a workspace: specifier, got "^1.0.0"',
+      'packages/signer/package.json: dependencies.zod is not allowed (only @aab/sources is permitted)',
+      'packages/signer/package.json: devDependencies.vitest is not allowed (only @aab/sources is permitted)',
+      'packages/signer/package.json: peerDependencies.@aab/shim is not allowed (only @aab/sources is permitted)',
+      'packages/signer/package.json: optionalDependencies.fsevents is not allowed (only @aab/sources is permitted)',
+    ]);
+  });
+
+  it('fails when packages/sources/package.json declares any dependency', () => {
+    const root = makeBoundaryFixture({
+      sourcesManifest: {
+        name: '@aab/sources',
+        dependencies: {
+          zod: '^3.23.0',
+        },
+        devDependencies: {
+          '@aab/core': 'workspace:*',
+        },
+        peerDependencies: {
+          playwright: '1.65.1',
+        },
+        optionalDependencies: {
+          fsevents: '^2.3.3',
+        },
+      },
+    });
+
+    const result = checkBoundaries(root);
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      'packages/sources/package.json: dependencies.zod is not allowed (@aab/sources must have zero dependencies)',
+      'packages/sources/package.json: devDependencies.@aab/core is not allowed (@aab/sources must have zero dependencies)',
+      'packages/sources/package.json: peerDependencies.playwright is not allowed (@aab/sources must have zero dependencies)',
+      'packages/sources/package.json: optionalDependencies.fsevents is not allowed (@aab/sources must have zero dependencies)',
     ]);
   });
 
@@ -136,6 +174,7 @@ describe('check-boundaries', () => {
     expect(result.ok).toBe(false);
     expect(result.errors).toEqual([
       'missing packages/signer/package.json',
+      'missing packages/sources/package.json',
       'missing packages/shim/src/page/webauthn-override.js',
     ]);
   });
@@ -163,7 +202,7 @@ describe('check-boundaries', () => {
     expect(badRun.stdout).toBe('');
     expect(badRun.stderr).toContain('boundary violation:');
     expect(badRun.stderr).toContain(
-      'packages/signer/package.json: dependencies.lodash is not an @aab/* workspace package',
+      'packages/signer/package.json: dependencies.lodash is not allowed (only @aab/sources is permitted)',
     );
     expect(badRun.stderr).toContain(
       'packages/shim/src/page/webauthn-override.js:1: contains require() call',

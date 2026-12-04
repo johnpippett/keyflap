@@ -114,8 +114,8 @@ function checkSignerDependencies(resolvedRoot: string, errors: string[]): void {
     const packageNames = Object.keys(rawSection).sort(compareAscii);
     for (const pkg of packageNames) {
       const version = rawSection[pkg];
-      if (!pkg.startsWith('@aab/')) {
-        errors.push(`${label}: ${section}.${pkg} is not an @aab/* workspace package`);
+      if (pkg !== '@aab/sources') {
+        errors.push(`${label}: ${section}.${pkg} is not allowed (only @aab/sources is permitted)`);
         continue;
       }
       if (typeof version !== 'string' || !version.startsWith('workspace:')) {
@@ -123,6 +123,32 @@ function checkSignerDependencies(resolvedRoot: string, errors: string[]): void {
           `${label}: ${section}.${pkg} must use a workspace: specifier, got ${JSON.stringify(version)}`,
         );
       }
+    }
+  }
+}
+
+function checkSourcesDependencies(resolvedRoot: string, errors: string[]): void {
+  const label = 'packages/sources/package.json';
+  const manifest = readJsonRecord(join(resolvedRoot, label), label, errors);
+  if (manifest === undefined) {
+    return;
+  }
+
+  for (const section of DEPENDENCY_SECTIONS) {
+    const rawSection = manifest[section];
+    if (rawSection === undefined) {
+      continue;
+    }
+    if (!isRecord(rawSection)) {
+      errors.push(`${label}: ${section} must be a JSON object`);
+      continue;
+    }
+
+    const packageNames = Object.keys(rawSection).sort(compareAscii);
+    for (const pkg of packageNames) {
+      errors.push(
+        `${label}: ${section}.${pkg} is not allowed (@aab/sources must have zero dependencies)`,
+      );
     }
   }
 }
@@ -356,6 +382,7 @@ export function checkBoundaries(rootDir: string): BoundaryCheckResult {
   const errors: string[] = [];
 
   checkSignerDependencies(resolvedRoot, errors);
+  checkSourcesDependencies(resolvedRoot, errors);
   checkWebAuthnOverridePlainJs(resolvedRoot, errors);
 
   return {
