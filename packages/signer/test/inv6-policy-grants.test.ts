@@ -258,7 +258,7 @@ describe('invariant 6: allow-for grants are authorized by the signed approval an
     expect(logs.filter((l) => l.event === 'signed')).toHaveLength(0);
   });
 
-  it('a strong statement (policy ask-strong) needs a phone approval; Ed25519 is refused', () => {
+  it('a strong statement (policy ask-strong) needs a phone approval; ML-DSA-65 is refused', () => {
     expect(sign(approver.sign(getStatement({ strong: true })))).toEqual({
       ok: false,
       error: 'user_verification_required',

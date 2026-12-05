@@ -273,11 +273,11 @@ Originally a recommendation; this is what was built. The departures from the ori
 suggestion (`@noble/*`, a CBOR library, `better-sqlite3`) and why are in
 IMPLEMENTATION_NOTES.md, "Stack changes".
 
-- TypeScript run directly by Node 22's type stripping (no build step; `tsc --noEmit` for
+- TypeScript run directly by Node 26's type stripping (no build step; `tsc --noEmit` for
   type checking), pnpm monorepo.
 - Playwright (Chromium) for the managed browser.
 - `@modelcontextprotocol/sdk` (Streamable HTTP) and `zod` for the MCP server.
-- `node:crypto` for every cryptographic operation (P-256 ECDSA, Ed25519, AES-GCM,
+- `node:crypto` for every cryptographic operation (P-256 ECDSA, ML-DSA-65, AES-GCM,
   scrypt, HMAC); a small built-in CBOR encoder in the shim for COSE keys and attestation
   objects.
 - `node:sqlite` for storage.
@@ -298,7 +298,7 @@ packages/
   core/        broker daemon: orchestration, origin/rpId rules, policy, intents, audit,
                SQLite, password fill and output scrubbing, allow-for grants, session TTL,
                human-check detection, saved browser state, human handoff
-  signer/      separate process: encrypted key store, approval verification (Ed25519 and
+  signer/      separate process: encrypted key store, approval verification (ML-DSA-65 and
                phone WebAuthn assertions), high-risk list, socket server; service mode
   shim/        Playwright launcher, page override script, WebAuthn encoding
   mcp/         MCP server and tool definitions

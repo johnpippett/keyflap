@@ -84,20 +84,20 @@ function softPhone() {
   };
 }
 
-type Mode = 'approve' | 'deny' | 'ed25519' | 'no-device' | 'longer-grant';
+type Mode = 'approve' | 'deny' | 'ml-dsa-65' | 'no-device' | 'longer-grant';
 
 class PhoneLikeApprover implements Approver {
   readonly seen: ApprovalRequest[] = [];
   mode: Mode = 'approve';
   readonly phone = softPhone();
-  private readonly ed = ApproverKey.generate();
+  private readonly terminal = ApproverKey.generate();
   async request(req: ApprovalRequest): Promise<ApprovalDecision> {
     this.seen.push(req);
     const problem = requestProblem(req);
     if (problem) return { approved: false, reason: problem };
     if (this.mode === 'deny') return { approved: false, reason: 'user_denied' };
-    if (this.mode === 'ed25519') {
-      return { approved: true, approval: this.ed.approve(req, { userVerified: false }) };
+    if (this.mode === 'ml-dsa-65') {
+      return { approved: true, approval: this.terminal.approve(req, { userVerified: false }) };
     }
     let s = buildStatement(req, { userVerified: true });
     if (this.mode === 'longer-grant' && s.grant) {
@@ -374,7 +374,7 @@ describe('P3b at the broker: one approval for a human check and the sign-in afte
 
   it('only a phone approval from a named device counts; a widened grant is refused', async () => {
     for (const [mode, reason] of [
-      ['ed25519', 'user_verification_required'],
+      ['ml-dsa-65', 'user_verification_required'],
       ['no-device', 'no_device'],
       ['longer-grant', 'unexpected_grant'],
       ['deny', 'approval_user_denied'],

@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, type KeyObject, verify } from 'node:crypto';
+import { createHash, createPublicKey, type KeyObject, verify, type webcrypto } from 'node:crypto';
 import { fromB64url } from './b64url.ts';
 
 export type ApprovalKind = 'webauthn.get' | 'webauthn.create' | 'fill' | 'approver.add';
@@ -40,7 +40,7 @@ export function handoffSignInClientDataHash(handoffId: string): string {
   return sha256B64url(`aab-handoff-signin-v1\n${handoffId}`);
 }
 
-export interface Ed25519Approval {
+export interface MlDsa65Approval {
   statement: ApprovalStatement;
   approverKeyId: string;
   signature: string;
@@ -70,7 +70,7 @@ export interface NativeApproval {
   webauthn?: undefined;
 }
 
-export type SignedApproval = Ed25519Approval | WebAuthnApproval | NativeApproval;
+export type SignedApproval = MlDsa65Approval | WebAuthnApproval | NativeApproval;
 
 export interface GrantedApproval {
   statement: ApprovalStatement;
@@ -225,19 +225,36 @@ export function sha256B64url(data: string | Uint8Array): string {
 
 export type TrustedApproverKeys = Record<string, string>;
 
-export function ed25519PublicKey(rawB64url: string): KeyObject {
-  return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: rawB64url }, format: 'jwk' });
+interface AkpJsonWebKey extends webcrypto.JsonWebKey {
+  pub?: string;
+}
+
+export const ML_DSA_65_PUBLIC_KEY_B64URL_LEN = 2603;
+export const ML_DSA_65_SIGNATURE_B64URL_LEN = 4412;
+
+export function mlDsa65PublicKey(rawB64url: string): KeyObject {
+  if (typeof rawB64url !== 'string' || rawB64url.length !== ML_DSA_65_PUBLIC_KEY_B64URL_LEN) {
+    throw new Error('bad approver public key');
+  }
+  const pub = createPublicKey({
+    key: { kty: 'AKP', alg: 'ML-DSA-65', pub: rawB64url } as AkpJsonWebKey,
+    format: 'jwk',
+  });
+  if (pub.asymmetricKeyType !== 'ml-dsa-65') {
+    throw new Error('bad approver public key');
+  }
+  return pub;
 }
 
 export interface ApprovalTrust {
-  ed25519: TrustedApproverKeys;
+  mlDsa65: TrustedApproverKeys;
   webauthn: (credentialId: string) => WebAuthnApproverKey | undefined;
   native?: (keyId: string) => NativeApproverKey | undefined;
   counterAccepted?: (approval: WebAuthnApproval) => boolean;
 }
 
 export type ApprovalCheck =
-  | { ok: true; method: 'ed25519' }
+  | { ok: true; method: 'ml-dsa-65' }
   | { ok: true; method: 'webauthn'; key: WebAuthnApproverKey; signCount: number }
   | { ok: true; method: 'native'; key: NativeApproverKey }
   | { ok: false; reason: string };
@@ -281,23 +298,29 @@ export function verifyApproval(
     if (s.userVerified !== true) return { ok: false, reason: 'user_not_verified' };
     result = { ok: true, method: 'webauthn', key, signCount: r.signCount };
   } else {
-    const raw = Object.hasOwn(trust.ed25519, approval.approverKeyId)
-      ? trust.ed25519[approval.approverKeyId]
+    const raw = Object.hasOwn(trust.mlDsa65, approval.approverKeyId)
+      ? trust.mlDsa65[approval.approverKeyId]
       : undefined;
     if (!raw) return { ok: false, reason: 'untrusted_approver' };
+    if (
+      typeof approval.signature !== 'string' ||
+      approval.signature.length !== ML_DSA_65_SIGNATURE_B64URL_LEN
+    ) {
+      return { ok: false, reason: 'bad_signature' };
+    }
     let sigOk = false;
     try {
       sigOk = verify(
         null,
         approvalSigningBytes(s),
-        ed25519PublicKey(raw),
-        fromB64url(approval.signature as string),
+        mlDsa65PublicKey(raw),
+        fromB64url(approval.signature),
       );
     } catch {
       sigOk = false;
     }
     if (!sigOk) return { ok: false, reason: 'bad_signature' };
-    result = { ok: true, method: 'ed25519' };
+    result = { ok: true, method: 'ml-dsa-65' };
   }
   if (typeof s.issuedAt !== 'number' || typeof s.expiresAt !== 'number') {
     return { ok: false, reason: 'bad_statement' };

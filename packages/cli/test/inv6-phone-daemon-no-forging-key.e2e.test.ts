@@ -50,7 +50,7 @@ describe('invariant 6: no approval-forging key on the broker machine in phone mo
     daemon = undefined;
   });
 
-  it('the phone-mode daemon (runDaemon) writes no approver key and its signer refuses an Ed25519 approval', async () => {
+  it('the phone-mode daemon (runDaemon) writes no approver key and its signer refuses an ML-DSA-65 approval', async () => {
     const dataDir = tmpDir();
     daemon = await runDaemon(await phoneOptions(dataDir));
 

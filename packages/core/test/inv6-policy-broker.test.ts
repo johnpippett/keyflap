@@ -236,7 +236,7 @@ describe('invariant 6: policy at the broker (deny, allow-for grants, ask-strong)
     expect(approver.seen.length).toBe(n + 1);
   });
 
-  it('ask-strong by policy: the approver must verify the user; an Ed25519 approval is refused', async () => {
+  it('ask-strong by policy: the approver must verify the user; an ML-DSA-65 approval is refused', async () => {
     broker.policy.set('example.com', ALL_AGENTS, { mode: 'ask-strong' });
     broker.policy.set(ORIGIN, A1.id, { mode: 'allow-for', allowForMs: 60_000 });
     expect(await get()).toEqual({ ok: false, name: 'NotAllowedError' });

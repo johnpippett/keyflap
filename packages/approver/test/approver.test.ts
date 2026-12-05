@@ -1,6 +1,9 @@
-import { verify } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, verify } from 'node:crypto';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { approvalSigningBytes, ed25519PublicKey } from '@aab/signer/approval';
+import { approvalSigningBytes, mlDsa65PublicKey } from '@aab/signer/approval';
 import { describe, expect, it } from 'vitest';
 import {
   type ApprovalRequest,
@@ -84,7 +87,7 @@ describe('terminal approver', () => {
       verify(
         null,
         approvalSigningBytes(s),
-        ed25519PublicKey(key.publicKey),
+        mlDsa65PublicKey(key.publicKey),
         Buffer.from(decision.approval.signature as string, 'base64url'),
       ),
     ).toBe(true);
@@ -189,9 +192,99 @@ describe('M5: allow-for and ask-strong in the prompt and the signed statement', 
       verify(
         null,
         approvalSigningBytes(s),
-        ed25519PublicKey(key.publicKey),
+        mlDsa65PublicKey(key.publicKey),
         Buffer.from(d.approval.signature as string, 'base64url'),
       ),
     ).toBe(true);
+  });
+});
+
+describe('ApproverKey.loadOrCreate', () => {
+  const makeTmp = () => mkdtempSync(join(tmpdir(), 'keyflap-approver-key-'));
+
+  it('persists an ML-DSA-65 key with mode 0600 and reloads the same key', () => {
+    const dir = makeTmp();
+    try {
+      const path = join(dir, 'approver-key.json');
+      const created = ApproverKey.loadOrCreate(path, 'dev-term');
+      expect(created.keyId).toBe('dev-term');
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      const saved = JSON.parse(readFileSync(path, 'utf8')) as { keyId: string; pkcs8: string };
+      expect(saved.keyId).toBe('dev-term');
+      const loadedPriv = createPrivateKey({
+        key: Buffer.from(saved.pkcs8, 'base64'),
+        format: 'der',
+        type: 'pkcs8',
+      });
+      expect(loadedPriv.asymmetricKeyType).toBe('ml-dsa-65');
+      const reloaded = ApproverKey.loadOrCreate(path, 'ignored');
+      expect(reloaded.keyId).toBe('dev-term');
+      expect(reloaded.publicKey).toBe(created.publicKey);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-rotates a legacy Ed25519 approver-key.json to ML-DSA-65 with mode 0600 and same keyId', () => {
+    const dir = makeTmp();
+    try {
+      const path = join(dir, 'approver-key.json');
+      const ed = generateKeyPairSync('ed25519');
+      const edPkcs8 = (ed.privateKey.export({ format: 'der', type: 'pkcs8' }) as Buffer).toString(
+        'base64',
+      );
+      writeFileSync(path, JSON.stringify({ keyId: 'legacy-term', pkcs8: edPkcs8 }), {
+        mode: 0o644,
+      });
+      chmodSync(path, 0o644);
+
+      const rotated = ApproverKey.loadOrCreate(path);
+      expect(rotated.keyId).toBe('legacy-term');
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+
+      const saved = JSON.parse(readFileSync(path, 'utf8')) as { keyId: string; pkcs8: string };
+      expect(saved.keyId).toBe('legacy-term');
+      expect(saved.pkcs8).not.toBe(edPkcs8);
+      const reloadedPriv = createPrivateKey({
+        key: Buffer.from(saved.pkcs8, 'base64'),
+        format: 'der',
+        type: 'pkcs8',
+      });
+      expect(reloadedPriv.asymmetricKeyType).toBe('ml-dsa-65');
+
+      const approval = rotated.approve(req(), { userVerified: false });
+      expect(
+        verify(
+          null,
+          approvalSigningBytes(approval.statement),
+          mlDsa65PublicKey(rotated.publicKey),
+          Buffer.from(approval.signature, 'base64url'),
+        ),
+      ).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed without overwriting unexpected key types or malformed files', () => {
+    const dir = makeTmp();
+    try {
+      const ecPath = join(dir, 'ec-key.json');
+      const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const ecPkcs8 = (ec.privateKey.export({ format: 'der', type: 'pkcs8' }) as Buffer).toString(
+        'base64',
+      );
+      const ecRaw = JSON.stringify({ keyId: 'ec-term', pkcs8: ecPkcs8 });
+      writeFileSync(ecPath, ecRaw, { mode: 0o600 });
+      expect(() => ApproverKey.loadOrCreate(ecPath)).toThrow('bad approver key');
+      expect(readFileSync(ecPath, 'utf8')).toBe(ecRaw);
+
+      const badPath = join(dir, 'bad-key.json');
+      writeFileSync(badPath, '{not json', { mode: 0o600 });
+      expect(() => ApproverKey.loadOrCreate(badPath)).toThrow();
+      expect(readFileSync(badPath, 'utf8')).toBe('{not json');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

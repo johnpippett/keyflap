@@ -279,5 +279,5 @@ and `/Library/Keyflap/data/core`).
 | `approver/pairing-url` | the current one-time pairing link, while one is open |
 
 None of these can approve anything. In phone mode the daemon creates no
-`approver-key.json`, and once a phone is paired the signer ignores Ed25519 approver keys
+`approver-key.json`, and once a phone is paired the signer ignores ML-DSA-65 approver keys
 even if one is configured.
