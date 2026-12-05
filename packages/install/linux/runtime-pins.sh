@@ -3,7 +3,7 @@
 # the installers check the same values. Plain variables, not an associative array: macOS
 # ships bash 3.2, which has none.
 # Bump NODE_* together (sha256 from https://nodejs.org/dist/vX/SHASUMS256.txt), and
-# CHROMIUM_REVISION together with Playwright (CLAUDE.md: pinned to 1.65.1 / 1255);
+# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.1 / 1255);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
 # shellcheck shell=bash disable=SC2034
 NODE_VERSION=26.14.0

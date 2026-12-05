@@ -18,13 +18,16 @@
     "check:escapes": "node scripts/check-escapes.mjs",
     "check:comments": "node scripts/check-comments.ts",
     "check:bidi": "node scripts/check-bidi.ts",
-    "check:static": "node scripts/run-parallel.ts typecheck lint check:escapes check:comments check:bidi",
+    "check:pins": "node scripts/check-pins.ts",
+    "check:boundaries": "node scripts/check-boundaries.ts",
+    "check:static": "node scripts/run-parallel.ts typecheck lint check:escapes check:comments check:bidi check:pins check:boundaries",
     "check": "pnpm check:static && pnpm test",
     "hooks:install": "git config core.hooksPath .githooks",
     "test-rp": "node packages/test-rp/src/main.ts",
     "keyflap": "node packages/cli/src/main.ts",
     "setup:preview": "node packages/cli/test/setup-preview.ts",
-    "console:preview": "node packages/cli/test/console-preview.ts"
+    "console:preview": "node packages/cli/test/console-preview.ts",
+    "repo:map": "node scripts/repo-map.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
