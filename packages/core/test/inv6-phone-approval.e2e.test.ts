@@ -529,7 +529,7 @@ describe('invariant 6: approvals under policy; high-risk needs UV on the approve
 });
 
 describe('invariant 6: approvers that cannot verify the user never pass a high-risk origin', () => {
-  it('a scripted Ed25519 approver that says yes is still denied (broker), and never reaches the signer', async () => {
+  it('a scripted ML-DSA-65 approver that says yes is still denied (broker), and never reaches the signer', async () => {
     const h = await startHarness({ daemon: { highRiskDomains: ['rp.localhost'] } });
     try {
       await h.page.goto(`${h.rp.url}signup`);

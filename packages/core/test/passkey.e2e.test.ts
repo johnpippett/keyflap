@@ -24,7 +24,7 @@ describe('passkey register + sign-in through the broker', () => {
     expect(h.daemon.broker.audit.verify()).toBeNull();
   });
 
-  it('an Ed25519 approver cannot claim user verification', async () => {
+  it('an ML-DSA-65 approver cannot claim user verification', async () => {
     h = await startHarness({ rp: { userVerification: 'required' }, userVerified: true });
     expect(await signUpAndRegister(h, 'erin')).toBe('error: NotAllowedError');
     expect(h.signerLog.some((l) => l.includes('uv_requires_phone_approver'))).toBe(true);

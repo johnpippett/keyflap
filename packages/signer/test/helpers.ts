@@ -28,11 +28,11 @@ export function tmpDir(): string {
 }
 
 export function testApprover(keyId = 'test-approver') {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const x = publicKey.export({ format: 'jwk' }).x as string;
+  const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
+  const pub = (publicKey.export({ format: 'jwk' }) as { pub: string }).pub;
   return {
     keyId,
-    trusted: { [keyId]: x },
+    trusted: { [keyId]: pub },
     sign(statement: ApprovalStatement): SignedApproval {
       return {
         statement,
