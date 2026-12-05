@@ -532,7 +532,7 @@ export class SignerHandler {
     const sig = verifyApproval(
       approval,
       {
-        ed25519: rules.ed25519Counts ? this.trusted : {},
+        mlDsa65: rules.mlDsa65Counts ? this.trusted : {},
         webauthn: (id) => this.store.approver(id),
         native: (id) => this.store.nativeApprover(id),
         counterAccepted: (a) => this.isAcceptedFillAssertion(a),
@@ -543,7 +543,7 @@ export class SignerHandler {
     if (approval.statement.issuedAt < this.startedAt) {
       throw new SignerError('issued_before_signer_start');
     }
-    if (sig.method === 'ed25519' && approval.statement.userVerified !== false) {
+    if (sig.method === 'ml-dsa-65' && approval.statement.userVerified !== false) {
       throw new SignerError('uv_requires_phone_approver');
     }
     return sig;

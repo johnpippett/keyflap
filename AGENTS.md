@@ -47,7 +47,7 @@ Outside contributors: open an issue before you change policy, approvals, the hig
 
 ```
 packages/
-  signer/    separate process: encrypted key store, approval verification (Ed25519 + phone WebAuthn
+  signer/    separate process: encrypted key store, approval verification (ML-DSA-65 + phone WebAuthn
              assertions), high-risk list (src/risk.ts), its own public suffix list (src/psl.ts,
              src/psl/*.dat, refresh: scripts/update-psl.sh), socket server (node:crypto only); the
              approval-address watch (src/approver-address.ts: polls `tailscale serve status`, or on a Mac
@@ -58,7 +58,7 @@ packages/
              page in src/page/ — it checks each statement and computes its challenge itself,
              src/page/approval-check.js — Web Push; the /handoff live view in src/page/handoff.*),
              the service-mode front that serves the page apart from the core (src/front.ts, user
-             keyflap-web; docs/APPROVER_INTEGRITY_PLAN.md), ScriptedApprover (tests); Ed25519 approval
+             keyflap-web; docs/APPROVER_INTEGRITY_PLAN.md), ScriptedApprover (tests); ML-DSA-65 approval
              keys (dev/tests). The web page is the supported phone approver; ios/ is parked
   shim/      Playwright launcher, page override script (src/page/webauthn-override.js), WebAuthn encoding
   core/      Broker orchestration, origin/rpId rules, intents, audit, SQLite (node:sqlite), runtime wiring,

@@ -56,7 +56,7 @@ function addStatement(p: ReturnType<typeof testPhone>): ApprovalStatement {
 }
 
 type Event =
-  | 'verify-with-ed25519'
+  | 'verify-with-ml-dsa-65'
   | 'add-first-approver'
   | 'add-approver-with-approval'
   | 'remove-last-approver-non-admin'
@@ -65,7 +65,7 @@ type Event =
 
 function run(w: World, event: Event): unknown {
   switch (event) {
-    case 'verify-with-ed25519': {
+    case 'verify-with-ml-dsa-65': {
       const origin = 'https://example.com';
       const cd = clientData('webauthn.create', origin);
       const s = statement({ kind: 'webauthn.create', clientDataJSON: cd, verifiedOrigin: origin });
@@ -110,19 +110,19 @@ function run(w: World, event: Event): unknown {
 }
 
 const table: [ApproverMode, Event, unknown, ApproverMode][] = [
-  ['unpaired', 'verify-with-ed25519', 'ok', 'unpaired'],
+  ['unpaired', 'verify-with-ml-dsa-65', 'ok', 'unpaired'],
   ['unpaired', 'add-first-approver', 'ok', 'phone'],
   ['unpaired', 'add-approver-with-approval', 'ok', 'phone'],
   ['unpaired', 'remove-last-approver-non-admin', { removed: false }, 'unpaired'],
   ['unpaired', 'remove-last-approver-admin', { removed: false }, 'unpaired'],
   ['unpaired', 'clear-address-trip', 'ok', 'unpaired'],
-  ['phone', 'verify-with-ed25519', 'untrusted_approver', 'phone'],
+  ['phone', 'verify-with-ml-dsa-65', 'untrusted_approver', 'phone'],
   ['phone', 'add-first-approver', 'missing_approval', 'phone'],
   ['phone', 'add-approver-with-approval', 'ok', 'phone'],
   ['phone', 'remove-last-approver-non-admin', 'last_approver_needs_admin', 'phone'],
   ['phone', 'remove-last-approver-admin', { removed: true }, 'unpaired'],
   ['phone', 'clear-address-trip', 'ok', 'phone'],
-  ['phone-empty', 'verify-with-ed25519', 'untrusted_approver', 'phone-empty'],
+  ['phone-empty', 'verify-with-ml-dsa-65', 'untrusted_approver', 'phone-empty'],
   ['phone-empty', 'add-first-approver', 'missing_approval', 'phone-empty'],
   ['phone-empty', 'add-approver-with-approval', 'untrusted_approver', 'phone-empty'],
   ['phone-empty', 'remove-last-approver-non-admin', { removed: false }, 'phone-empty'],
@@ -162,13 +162,13 @@ describe('approver mode states: every mode against every event', () => {
     expect(approverModeOf(false, 1)).toBe('phone');
   });
 
-  it('only an unpaired signer counts Ed25519 keys or pairs without an approval', () => {
+  it('only an unpaired signer counts ML-DSA-65 keys or pairs without an approval', () => {
     expect(approverModeRules('unpaired')).toEqual({
-      ed25519Counts: true,
+      mlDsa65Counts: true,
       pairingNeedsApproval: false,
     });
     for (const mode of ['phone', 'phone-empty'] as const) {
-      expect(approverModeRules(mode)).toEqual({ ed25519Counts: false, pairingNeedsApproval: true });
+      expect(approverModeRules(mode)).toEqual({ mlDsa65Counts: false, pairingNeedsApproval: true });
     }
   });
 });
