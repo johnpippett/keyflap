@@ -40,7 +40,7 @@ checks (`pnpm check:static`, a few seconds) before every push.
 
 The isolation suite also runs on a real Mac against the real install, and removes Keyflap from
 that Mac afterwards: `KEYFLAP_MAC=user@host packages/isolation/darwin/run-on-mac.sh` (see
-[AGENTS.md](AGENTS.md)).
+[packages/isolation/darwin/run-on-mac.sh](packages/isolation/darwin/run-on-mac.sh)).
 
 Tests use only the bundled test relying party (`packages/test-rp`) and the fake `pass-cli` or
 fake `op` (`@aab/sources/testing`). **Never test against third-party sites or a real password vault.**
