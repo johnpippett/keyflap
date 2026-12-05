@@ -5,7 +5,7 @@
 #   ./install-simple.sh            # from an extracted keyflap-V-darwin-arm64 release, as you
 #
 # It protects less than the full install (./install.sh with sudo), and says so before it
-# installs anything. As you, it puts the code, a pinned Node 22 and Chrome for Testing's
+# installs anything. As you, it puts the code, a pinned Node 26 and Chrome for Testing's
 # headless shell in ~/Library/Application Support/Keyflap, with the keyflap command in its bin/.
 # Run that command's `setup` next (the one-command install does): it pairs your phone, adds
 # your agent, and starts the broker as the LaunchAgent com.keyflap.simple. The key store lives

@@ -10,7 +10,7 @@
 #     and changes nothing if a check fails;
 #   - system users keyflap-core, keyflap-signer and keyflap-web (systemd-sysusers);
 #   - root-owned code and runtime in /opt/keyflap: the bundle (the release's bundle/, or
-#     build-bundle.sh output) copied with fresh root-owned inodes, a pinned Node 22 (the
+#     build-bundle.sh output) copied with fresh root-owned inodes, a pinned Node 26 (the
 #     release's tarball or a download, checksum-verified either way, or --node-dir), and
 #     Playwright's Chromium 1255 (playwright install, or --browsers-dir);
 #   - secrets as systemd credentials in /etc/keyflap/credentials (root 0700), sealed with
@@ -182,9 +182,9 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             Xvfb on root's PATH, else /usr/bin/Xvfb; it must be root-only)
   --headless                run the managed browser headless instead of on Xvfb
   --ephemeral-browser       don't save the agents' browser sessions across restarts
-  --node-tarball FILE       use this node-v22.23.5-linux-*.tar.xz (still checksum-verified;
+  --node-tarball FILE       use this node-v26.14.0-linux-*.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
-  --node-dir DIR            copy this Node 22 install instead (offline/tests; you vouch for it)
+  --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)
   --browsers-dir DIR        copy the browser layout from DIR instead of downloading
                             (offline/tests; you vouch for its Chrome version)
   --no-start                install everything but don't start the services
@@ -344,6 +344,10 @@ fi
 if [[ -n $node_dir ]]; then
   [[ -x $node_dir/bin/node ]] || problem "--node-dir $node_dir has no bin/node"
 else
+  if ! ldconfig -p 2>/dev/null | awk '$1 == "libatomic.so.1" { found=1 } END { exit !found }'; then
+    problem "Node $NODE_VERSION needs libatomic.so.1. Install libatomic1 on Debian/Ubuntu,
+    or libatomic on Fedora and Arch, then re-run."
+  fi
   if [[ -n $node_tarball ]]; then
     [[ -f $node_tarball ]] || problem "--node-tarball $node_tarball is not a file"
   else
@@ -564,7 +568,7 @@ else
 fi
 node_version=$("$stage/node/bin/node" --version)
 if [[ -n $node_dir ]]; then
-  [[ $node_version == v22.* ]] || die "the runtime is not Node 22"
+  [[ $node_version == v${NODE_VERSION%%.*}.* ]] || die "the runtime is not Node ${NODE_VERSION%%.*}"
   [[ $node_version == "v$NODE_VERSION" ]] || echo "install: warning: --node-dir runs $node_version, not the pinned v$NODE_VERSION" >&2
 else
   [[ $node_version == "v$NODE_VERSION" ]] || die "the runtime is not Node $NODE_VERSION"

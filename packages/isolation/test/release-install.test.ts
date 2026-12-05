@@ -34,7 +34,7 @@ describe.skipIf(skipReason !== null || L.os !== 'linux')(
       ]) {
         expect(listing).toContain(f);
       }
-      expect(listing).toMatch(/node-v22\.\d+\.\d+-linux-(x64|arm64)\.tar\.xz root:root 644/);
+      expect(listing).toMatch(/node-v26\.\d+\.\d+-linux-(x64|arm64)\.tar\.xz root:root 644/);
       expect(c.exec(['find', dir, '!', '-user', 'root'], { check: true }).stdout).toBe('');
     });
 
@@ -121,7 +121,7 @@ describe.skipIf(skipReason !== null || L.os !== 'darwin')(
       ]) {
         expect(listing).toContain(f);
       }
-      expect(listing).toMatch(/node-v22\.\d+\.\d+-darwin-arm64\.tar\.xz root:wheel 644/);
+      expect(listing).toMatch(/node-v26\.\d+\.\d+-darwin-arm64\.tar\.xz root:wheel 644/);
       expect(h.exec(['find', d?.dir as string, '!', '-user', 'root'], { check: true }).stdout).toBe(
         '',
       );
