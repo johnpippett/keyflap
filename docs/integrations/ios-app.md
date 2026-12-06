@@ -187,11 +187,13 @@ signing (XcodeGen project in `ios/xcode/`).
 
 ## Lock-screen actions
 
-- **Approve** opens the app (`.foreground`, `.authenticationRequired`) on the request
-  sheet with all its details, then starts Face ID for the signature. It never approves
-  from the notification text alone.
-- **Deny** works without unlocking: denial needs no key and fails closed. Anyone holding
-  your locked phone could deny a request (a denial of service, never a sign-in).
+- **Approve** is available only in the app. Review the request sheet, then select Approve
+  to start Face ID or Touch ID. The app uses the phone's clock to check freshness before signing.
+- **Deny** can work without unlocking if the notification identifies the paired broker and
+  a pending request from it. Denial needs no approval key.
+- Current brokers send notifications without a broker identifier. Tap the notification
+  to refresh the queue, then select the request in the app. The notification's Deny action
+  does not send a denial for these notifications.
 
 ## Unpairing and lost phones
 

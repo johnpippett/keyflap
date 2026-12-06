@@ -27,8 +27,8 @@ struct RootView: View {
         NavigationStack {
             HomeView()
         }
-        .sheet(item: $model.active) { active in
-            RequestSheet(active: active)
+        .sheet(item: $model.active) { item in
+            RequestSheet(item: item)
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(false)
