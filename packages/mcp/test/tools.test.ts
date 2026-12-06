@@ -135,6 +135,7 @@ describe('tool forwarding', () => {
       { label: 'Username', exact: false },
       { placeholder: 'you@example.com' },
       { css: '#login' },
+      { ref: 'r_abc123' },
     ];
     for (const target of locators) {
       const r = await client.callTool({ name: 'browser_click', arguments: { target } });
@@ -223,6 +224,8 @@ describe('schema rejections never reach the port', () => {
     ['browser_open', { url: 'https://rp.localhost/', origin: 'https://rp.localhost' }],
     ['browser_click', { target: { role: 'button', text: 'Sign in' } }],
     ['browser_click', { target: { css: '#a', exact: true } }],
+    ['browser_click', { target: { ref: '' } }],
+    ['browser_click', { target: { ref: 'r_1', exact: true } }],
     ['browser_click', { target: { xpath: '//button' } }],
     ['browser_click', { target: {} }],
     ['browser_click', { target: 'button' }],

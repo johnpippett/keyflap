@@ -139,6 +139,7 @@ describe('invariant 4: no prompt without a live out-of-band intent', () => {
       'target.label',
       'target.name',
       'target.placeholder',
+      'target.ref',
       'target.role',
       'target.text',
     ];

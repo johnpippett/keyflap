@@ -21,16 +21,10 @@ describe('locator validation', () => {
       kind: 'placeholder',
       value: 'you@example.com',
     });
-    for (const css of [
-      '#signup',
-      'button[type="submit"]',
-      'form > input[name=username]',
-      'a[href^="https://"]',
-      'li:nth-child(2) a',
-      '[data-test=x]',
-    ]) {
+    for (const css of ['#signup', 'button[disabled]', 'form > input', 'li:nth-child(2) a']) {
       expect(parseLocator({ css })).toEqual({ kind: 'css', css });
     }
+    expect(parseLocator({ ref: 'r_abc123' })).toEqual({ kind: 'ref', ref: 'r_abc123' });
   });
 
   it('refuses anything that is not exactly one well-formed kind', () => {
@@ -57,6 +51,9 @@ describe('locator validation', () => {
       { text: 'nul\u0000byte' },
       { label: 'x', exact: 'yes' },
       { role: 'button', name: 7 },
+      { ref: '' },
+      { ref: 'r 1' },
+      { ref: 'a', exact: true },
       Object.create({ css: 'a' }),
       new (class {
         css = 'a';
@@ -88,6 +85,25 @@ describe('locator validation', () => {
       '`Sign in`',
     ]) {
       expect(() => parseLocator({ css }), css).toThrow(/plain CSS/);
+    }
+    for (const css of [
+      'button[type="submit"]',
+      'form > input[name=username]',
+      '[value^="a"]',
+      '[value^=a]',
+      '[href*="secret"]',
+      '[data-test=x]',
+    ]) {
+      expect(() => parseLocator({ css }), css).toThrow(/attribute value matchers/);
+    }
+    for (const css of [
+      'p:has-text("a")',
+      'p:text("a")',
+      'p:text-is("a")',
+      'p:text-matches("a")',
+      'p:has\\2d text("a")',
+    ]) {
+      expect(() => parseLocator({ css }), css).toThrow(/text-matching pseudo-classes/);
     }
   });
 });
@@ -133,10 +149,44 @@ describe('snapshot redaction', () => {
     expect(out).toContain('- textbox "Password" [disabled]: zz');
   });
 
+  it('redacts nodes that include AI mode [active] and [ref=...] markers', () => {
+    const aiRaw = [
+      '- textbox "User" [active] [ref=e1]: alice',
+      '- textbox "Password" [ref=e2]: hunter2secret',
+      '- textbox "Password" [disabled] [ref=e3]: zz',
+    ].join('\n');
+    const out = redactSnapshot(aiRaw, {
+      prefixes: new Set(['- textbox "Password"']),
+      values: ['hunter2secret'],
+    });
+    expect(out).toContain('- textbox "User" [active] [ref=e1]: alice');
+    expect(out).toContain(`- textbox "Password" [ref=e2]: ${REDACTED}`);
+    expect(out).toContain('- textbox "Password" [disabled] [ref=e3]: zz');
+  });
+
   it('fail-closed mode redacts every text-entry value', () => {
     const out = redactSnapshot(raw, { prefixes: new Set(), values: [] }, true);
     const entries = out.split('\n').filter((l) => l.includes('textbox'));
     expect(entries).toHaveLength(7);
     expect(entries.join('\n')).not.toMatch(/alice|hunter2secret|nested-secret|123456|zz/);
+    for (const css of [
+      'button[type="submit"]',
+      'form > input[name=username]',
+      '[value^="a"]',
+      '[value^=a]',
+      '[href*="secret"]',
+      '[data-test=x]',
+    ]) {
+      expect(() => parseLocator({ css }), css).toThrow(/attribute value matchers/);
+    }
+    for (const css of [
+      'p:has-text("a")',
+      'p:text("a")',
+      'p:text-is("a")',
+      'p:text-matches("a")',
+      'p:has\\2d text("a")',
+    ]) {
+      expect(() => parseLocator({ css }), css).toThrow(/text-matching pseudo-classes/);
+    }
   });
 });

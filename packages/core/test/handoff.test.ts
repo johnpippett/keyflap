@@ -683,4 +683,71 @@ describe('HandoffManager', () => {
     expect(handoffWaitMs(10_000_000)).toBe(120_000);
     expect(handoffWaitMs(Number.NaN)).toBe(45_000);
   });
+
+  it('blocks same-site navigation to a policy-denied sibling subdomain and updates host on allowed sibling navigation', async () => {
+    const audit: { event: string; fields: Record<string, unknown> }[] = [];
+    const surface = new FakeSurface();
+    const intents = new Map<string, Intent>([['a', intent('a')]]);
+    const m = new HandoffManager({
+      surface,
+      intents: { latestLive: (id) => intents.get(id) },
+      policy: {
+        resolve: (_id, o) => ({
+          mode: o.host === 'admin.rp.localhost' ? 'deny' : 'ask',
+        }),
+      },
+      approvalPending: () => false,
+      audit: (event, fields) => void audit.push({ event, fields }),
+      originOf: (page) => checkOriginUrl(page.url()),
+    });
+
+    const p1 = new FakePage(URL_RP);
+    const sess1 = new FakeSession('a', p1);
+    sess1.humanCheck = async () => {
+      p1.href = 'http://admin.rp.localhost:3000/secret';
+      return { provider: 'test' };
+    };
+    expect(await m.request(sess1)).toEqual({ status: 'denied' });
+    expect(audit.at(-1)?.fields).toMatchObject({
+      reason: 'policy_deny',
+      verifiedOrigin: 'http://admin.rp.localhost:3000',
+    });
+    expect(surface.pushed).toHaveLength(0);
+
+    const p2 = new FakePage(URL_RP);
+    const sess2 = new FakeSession('a', p2);
+    const req2 = m.request(sess2, 45_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const port = surface.port as NonNullable<FakeSurface['port']>;
+    const id2 = port.list()[0]?.id as string;
+    expect(port.start(id2, 'dev1')).toBe('ok');
+
+    p2.navigate('http://sub.rp.localhost:3000/check');
+    expect(m.isOpen('a')).toBe(true);
+    expect(port.get(id2)?.host).toBe('sub.rp.localhost');
+    expect(await port.frame(id2, 'dev1')).not.toBeNull();
+
+    p2.navigate('http://admin.rp.localhost:3000/panel');
+    expect(m.isOpen('a')).toBe(false);
+    expect(await req2).toEqual({ status: 'cancelled' });
+    expect(await port.frame(id2, 'dev1')).toBeNull();
+    expect(await port.input(id2, 'dev1', { type: 'click', x: 0.5, y: 0.5 })).toEqual({
+      ok: false,
+      reason: 'not_open',
+    });
+
+    const p3 = new FakePage(URL_RP);
+    const sess3 = new FakeSession('a', p3);
+    const req3 = m.request(sess3, 45_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const id3 = port.list()[0]?.id as string;
+    expect(port.start(id3, 'dev1')).toBe('ok');
+    p3.href = 'http://admin.rp.localhost:3000/silent';
+    expect(await port.input(id3, 'dev1', { type: 'click', x: 0.5, y: 0.5 })).toEqual({
+      ok: false,
+      reason: 'not_open',
+    });
+    expect(m.isOpen('a')).toBe(false);
+    expect(await req3).toEqual({ status: 'cancelled' });
+  });
 });

@@ -3,7 +3,8 @@ export type Locator =
   | { text: string; exact?: boolean }
   | { label: string; exact?: boolean }
   | { placeholder: string; exact?: boolean }
-  | { css: string };
+  | { css: string }
+  | { ref: string };
 
 export interface PageInfo {
   url: string;
