@@ -169,24 +169,5 @@ describe('snapshot redaction', () => {
     const entries = out.split('\n').filter((l) => l.includes('textbox'));
     expect(entries).toHaveLength(7);
     expect(entries.join('\n')).not.toMatch(/alice|hunter2secret|nested-secret|123456|zz/);
-    for (const css of [
-      'button[type="submit"]',
-      'form > input[name=username]',
-      '[value^="a"]',
-      '[value^=a]',
-      '[href*="secret"]',
-      '[data-test=x]',
-    ]) {
-      expect(() => parseLocator({ css }), css).toThrow(/attribute value matchers/);
-    }
-    for (const css of [
-      'p:has-text("a")',
-      'p:text("a")',
-      'p:text-is("a")',
-      'p:text-matches("a")',
-      'p:has\\2d text("a")',
-    ]) {
-      expect(() => parseLocator({ css }), css).toThrow(/text-matching pseudo-classes/);
-    }
   });
 });

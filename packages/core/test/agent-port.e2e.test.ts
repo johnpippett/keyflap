@@ -171,6 +171,41 @@ describe('agent browser port', () => {
       expect(secretHitErr).toMatch(/no matching element/);
       expect(hitMs).toBeGreaterThanOrEqual(1400);
       await expect(port.click({ text: 'You typed: h' })).rejects.toThrow(/no matching element/);
+
+      await h.context.route(/\/echo-attr-oracle$/, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body:
+            '<input type="password" value="hunter2-prefilled">' +
+            '<input type="button" value="Btn: hunter2-prefilled">' +
+            '<span id="lbl-sec" hidden>Lbl: hunter2-prefilled</span>' +
+            '<button aria-labelledby="lbl-sec">go</button>',
+        }),
+      );
+      await port.open(`http://rp.localhost:${rpPort}/echo-attr-oracle`);
+      await expect(port.click({ role: 'button', name: 'Btn: h' })).rejects.toThrow(
+        /no matching element/,
+      );
+      await expect(port.type({ text: 'Btn: h' }, 'x')).rejects.toThrow(/no matching element/);
+      await expect(port.click({ role: 'button', name: 'Lbl: h' })).rejects.toThrow(
+        /no matching element/,
+      );
+
+      await h.context.route(/\/many-passwords$/, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `${Array.from({ length: 55 }, (_, i) => `<input type="password" value="pw-${i}">`).join('')}<label>Note <input id="note" value="ok"></label><button>Go</button>`,
+        }),
+      );
+      await port.open(`http://rp.localhost:${rpPort}/many-passwords`);
+      await expect(port.click({ role: 'button', name: 'Go' })).rejects.toThrow(
+        /no matching element/,
+      );
+      const manySnap = await port.snapshot();
+      const noteRef = /textbox "Note" \[ref=(r_[a-f0-9]+)\]/.exec(manySnap.snapshot);
+      expect(noteRef?.[1]).toBeTruthy();
+      await port.type({ ref: noteRef?.[1] as string }, 'via-ref-many');
+      expect(await h.page.inputValue('#note')).toBe('via-ref-many');
     });
   });
 

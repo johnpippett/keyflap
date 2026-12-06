@@ -354,26 +354,51 @@ export function redactSnapshot(
 
 async function sensitiveFields(
   page: Page,
-): Promise<{ prefixes: Set<string>; values: string[] } | null> {
+  withPrefixes = true,
+): Promise<{ prefixes: Set<string>; values: string[]; signatures: string[] } | null> {
   const loc = page.locator(`css=${SENSITIVE_FIELDS_CSS}`);
   const n = await loc.count();
   if (n > MAX_SENSITIVE_FIELDS) return null;
   const prefixes = new Set<string>();
   const values: string[] = [];
+  const signatures: string[] = [];
   for (let i = 0; i < n; i++) {
     const el = loc.nth(i);
     const value = await el.inputValue({ timeout: 1000 }).catch(() => '');
     if (value) values.push(value);
-    const snap = await el.ariaSnapshot({ timeout: 1000 }).catch(() => '');
-    for (const line of snap.split('\n')) {
-      const p = nodePrefix(line);
-      if (p !== null) {
-        prefixes.add(p);
-        break;
+    const sig = await el
+      .evaluate((node) => {
+        const labels =
+          'labels' in node && node.labels
+            ? Array.from(node.labels as NodeListOf<HTMLLabelElement>)
+                .map((l) => l.textContent ?? '')
+                .join('\u0000')
+            : '';
+        return [
+          node.tagName,
+          node.getAttribute('type') ?? '',
+          node.getAttribute('autocomplete') ?? '',
+          node.getAttribute('aria-label') ?? '',
+          node.getAttribute('aria-labelledby') ?? '',
+          node.getAttribute('placeholder') ?? '',
+          labels,
+        ].join('\u0001');
+      })
+      .catch(() => null);
+    if (sig === null) return null;
+    signatures.push(sig);
+    if (withPrefixes) {
+      const snap = await el.ariaSnapshot({ timeout: 1000 }).catch(() => '');
+      for (const line of snap.split('\n')) {
+        const p = nodePrefix(line);
+        if (p !== null) {
+          prefixes.add(p);
+          break;
+        }
       }
     }
   }
-  return { prefixes, values };
+  return { prefixes, values, signatures };
 }
 
 export class AgentPort implements AgentBrowserPort {
@@ -538,11 +563,15 @@ export class AgentPort implements AgentBrowserPort {
     );
   }
 
-  private async allPageSecrets(page: Page, s: AgentSession): Promise<string[]> {
-    const pageValues = await sensitiveFields(page)
-      .then((f) => f?.values ?? [])
-      .catch(() => []);
-    return [...new Set([...s.secrets(), ...pageValues])];
+  private async allPageSecrets(
+    page: Page,
+    s: AgentSession,
+  ): Promise<{ secrets: string[]; unreadable: boolean }> {
+    const fields = await sensitiveFields(page, false).catch(() => null);
+    return {
+      secrets: [...new Set([...s.secrets(), ...(fields?.values ?? [])])],
+      unreadable: fields === null,
+    };
   }
 
   private async ensureLocatorSafe(
@@ -563,16 +592,40 @@ export class AgentPort implements AgentBrowserPort {
       const texts = await el
         .evaluate((node) => {
           const out: string[] = [];
-          if (node.textContent) out.push(node.textContent);
-          if (node instanceof HTMLElement) {
+          const doc = node.ownerDocument;
+          const collectFrom = (elNode: Element) => {
             for (const attr of ['aria-label', 'placeholder', 'title', 'alt']) {
-              const v = node.getAttribute(attr);
+              const v = elNode.getAttribute(attr);
               if (v) out.push(v);
             }
-            if ('labels' in node && node.labels) {
-              for (const lb of Array.from(node.labels as NodeListOf<HTMLLabelElement>)) {
-                if (lb.textContent) out.push(lb.textContent);
+            const labelledBy = elNode.getAttribute('aria-labelledby');
+            if (labelledBy && doc) {
+              for (const id of labelledBy.split(/\s+/)) {
+                if (!id) continue;
+                const refEl = doc.getElementById(id);
+                if (refEl?.textContent) out.push(refEl.textContent);
               }
+            }
+            if (
+              elNode instanceof HTMLInputElement &&
+              (elNode.type === 'button' || elNode.type === 'submit' || elNode.type === 'reset') &&
+              elNode.value
+            ) {
+              out.push(elNode.value);
+            }
+          };
+          if (node.textContent) out.push(node.textContent);
+          if (node instanceof Element) {
+            collectFrom(node);
+            for (const sub of node.querySelectorAll(
+              '[aria-label], [aria-labelledby], img[alt], input[type="button" i], input[type="submit" i], input[type="reset" i]',
+            )) {
+              collectFrom(sub);
+            }
+          }
+          if (node instanceof HTMLElement && 'labels' in node && node.labels) {
+            for (const lb of Array.from(node.labels as NodeListOf<HTMLLabelElement>)) {
+              if (lb.textContent) out.push(lb.textContent);
             }
           }
           return out;
@@ -648,15 +701,20 @@ export class AgentPort implements AgentBrowserPort {
         const page = this.requirePage(s);
         const deadline = Date.now() + this.actionTimeoutMs;
         const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
-        const secrets =
-          parsed.kind === 'ref' || parsed.kind === 'css' ? [] : await this.allPageSecrets(page, s);
+        const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
+        const pageSecrets = namedNonRef
+          ? await this.allPageSecrets(page, s)
+          : { secrets: [] as string[], unreadable: false };
         try {
-          if (secrets.length > 0) {
+          if (pageSecrets.unreadable) {
+            await this.failAsTimeoutAt(deadline);
+          }
+          if (pageSecrets.secrets.length > 0) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
             });
-            await this.ensureLocatorSafe(loc, parsed, secrets, deadline);
+            await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
           }
           await loc.click({ timeout: Math.max(1, deadline - Date.now()) });
         } catch (err) {
@@ -686,15 +744,20 @@ export class AgentPort implements AgentBrowserPort {
         const page = this.requirePage(s);
         const deadline = Date.now() + this.actionTimeoutMs;
         const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
-        const secrets =
-          parsed.kind === 'ref' || parsed.kind === 'css' ? [] : await this.allPageSecrets(page, s);
+        const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
+        const pageSecrets = namedNonRef
+          ? await this.allPageSecrets(page, s)
+          : { secrets: [] as string[], unreadable: false };
         try {
-          if (secrets.length > 0) {
+          if (pageSecrets.unreadable) {
+            await this.failAsTimeoutAt(deadline);
+          }
+          if (pageSecrets.secrets.length > 0) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
             });
-            await this.ensureLocatorSafe(loc, parsed, secrets, deadline);
+            await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
           }
           await loc.waitFor({
             state: 'attached',
@@ -725,30 +788,37 @@ export class AgentPort implements AgentBrowserPort {
     return this.call('browser_snapshot', (s) =>
       this.serializeBrowser(async () => {
         const page = this.requirePage(s);
-        const before = await sensitiveFields(page).catch(() => null);
-        const snapRaw = async () =>
-          page.locator('body').ariaSnapshot({ mode: 'ai', timeout: this.actionTimeoutMs });
+        const before = await sensitiveFields(page, true).catch(() => null);
         let raw: string;
         try {
-          raw = await snapRaw();
+          raw = await page
+            .locator('body')
+            .ariaSnapshot({ mode: 'ai', timeout: this.actionTimeoutMs });
         } catch (err) {
           actionError(err, this.actionTimeoutMs);
         }
-        const after = await sensitiveFields(page).catch(() => null);
-        try {
-          raw = await snapRaw();
-        } catch (err) {
-          actionError(err, this.actionTimeoutMs);
-        }
+        const after = await sensitiveFields(page, false).catch(() => null);
+        const sameFields =
+          before !== null &&
+          after !== null &&
+          before.signatures.length === after.signatures.length &&
+          before.signatures.every((sig, idx) => sig === after.signatures[idx]);
         const stripped = stripIframeChildren(raw);
         let snapshot: string;
-        if (before && after) {
+        if (sameFields) {
           snapshot = redactSnapshot(stripped, {
-            prefixes: new Set([...before.prefixes, ...after.prefixes]),
+            prefixes: before.prefixes,
             values: [...before.values, ...after.values],
           });
         } else {
-          snapshot = redactSnapshot(stripped, { prefixes: new Set(), values: [] }, true);
+          snapshot = redactSnapshot(
+            stripped,
+            {
+              prefixes: new Set(),
+              values: [...(before?.values ?? []), ...(after?.values ?? [])],
+            },
+            true,
+          );
         }
         const secrets = s.secrets();
         snapshot = scrubString(snapshot, secrets);
