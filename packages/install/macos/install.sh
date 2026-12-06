@@ -220,21 +220,22 @@ if [[ -n $bad ]]; then
     sudo tar -xJf /opt/keyflap-release/keyflap-VERSION-darwin-arm64.tar.xz -C /opt/keyflap-release
     sudo /opt/keyflap-release/keyflap-VERSION-darwin-arm64/install.sh …"
 fi
-# A release has runtime-pins.sh next to this script; the source tree keeps it in ../linux.
+# A release has the helpers next to this script; the source tree keeps them in the Linux directory.
+linux_dir=$(dirname "$here")/linux
 pins=$here/runtime-pins.sh
-[[ -f $pins ]] || pins=$here/../linux/runtime-pins.sh
+[[ -f $pins ]] || pins=$linux_dir/runtime-pins.sh
 bad=$(not_root_only "$pins")
 [[ -z $bad ]] || die "refusing to read $pins: $bad"
 # shellcheck source=../linux/runtime-pins.sh
 source "$pins"
 progress=$here/progress.sh
-[[ -f $progress ]] || progress=$here/../linux/progress.sh
+[[ -f $progress ]] || progress=$linux_dir/progress.sh
 bad=$(not_root_only "$progress")
 [[ -z $bad ]] || die "refusing to read $progress: $bad"
 # shellcheck source=../linux/progress.sh
 source "$progress"
 browser=$here/browser.sh
-[[ -f $browser ]] || browser=$here/../linux/browser.sh
+[[ -f $browser ]] || browser=$linux_dir/browser.sh
 bad=$(not_root_only "$browser")
 [[ -z $bad ]] || die "refusing to read $browser: $bad"
 # shellcheck source=../linux/browser.sh
@@ -435,16 +436,20 @@ if [[ -z $launcher ]]; then
   problem "no keyflap-launch: run this from an extracted release tarball, or pass --launcher FILE (packages/install/macos/launcher/build.sh output)"
 elif [[ ! -f $launcher ]]; then
   problem "--launcher $launcher is not a file"
+else
+  bad=$(not_root_only "$launcher")
+  if [[ -n $bad ]]; then
+    problem "--launcher $launcher is not a trusted file: $bad. Copy it to a root-only directory first."
+  elif [[ $(head -c 4 "$launcher" | od -An -tx1 | tr -d ' \n') != cffaedfe ]]; then
+    problem "--launcher $launcher is not a Mach-O 64-bit program"
+  fi
 fi
 # Every input root reads must be root-only too (the release dir was checked above).
-for input in "$bundle" "$launcher" "$node_tarball" "$node_dir" "$browsers_dir" "$tls_cert" "$tls_key" "$apns_key" "$op_token_file"; do
+for input in "$bundle" "$node_tarball" "$node_dir" "$browsers_dir" "$tls_cert" "$tls_key" "$apns_key" "$op_token_file"; do
   [[ -n $input && -e $input ]] || continue
   bad=$(not_root_only "$input")
   [[ -z $bad ]] || problem "$input can be changed by someone other than root: $bad. Copy it to a root-only directory first (sudo install -d -m 0700 /private/var/root/keyflap-input; sudo cp -R … /private/var/root/keyflap-input/)"
 done
-if [[ $(head -c 4 "$launcher" | od -An -tx1 | tr -d ' \n') != cffaedfe ]]; then
-  problem "--launcher $launcher is not a Mach-O 64-bit program"
-fi
 
 # Node: --node-dir, --node-tarball, the release's tarball, or a download.
 node_file=node-v$NODE_VERSION-darwin-arm64.tar.xz

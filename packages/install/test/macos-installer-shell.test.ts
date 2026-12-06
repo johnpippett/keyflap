@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -62,13 +62,64 @@ describe('the macOS installer scripts stay inside bash 3.2 and BSD userland', ()
     });
   }
 
-  it('the macOS scripts take their pins from the shared runtime-pins.sh, by function', () => {
-    const install = readFileSync(SCRIPTS[0] as string, 'utf8');
-    expect(install).toContain('pins=$here/runtime-pins.sh');
-    expect(install).toContain('pins=$here/../linux/runtime-pins.sh');
-    expect(install).toContain('source "$pins"');
-    expect(install).toContain('node_sha256 darwin arm64');
-    expect(install).not.toMatch(/NODE_SHA256\[/);
+  it('sources the three shared installer helpers from canonical paths in a source tree', () => {
+    const install = readFileSync(join(MACOS, 'install.sh'), 'utf8');
+    const load = install.slice(install.indexOf('linux_dir='), install.indexOf('cft_hash_check()'));
+    const hash = execFileSync(
+      'bash',
+      [
+        '-euc',
+        `here=$1
+       not_root_only() { if [[ $(readlink -f "$1") != "$1" ]]; then echo noncanonical; fi; }
+       die() { echo "$1" >&2; exit 1; }
+       ${load}
+       declare -F progress_init >/dev/null
+       declare -F browser_is_current >/dev/null
+       node_sha256 darwin arm64`,
+        'helpers',
+        realpathSync(MACOS),
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+    const expected = execFileSync(
+      'bash',
+      ['-ec', 'source "$1"; node_sha256 darwin arm64', 'pins', join(LINUX, 'runtime-pins.sh')],
+      { encoding: 'utf8' },
+    ).trim();
+    expect(hash).toEqual(expected);
+  });
+
+  it('never reads the header of a missing or refused launcher', () => {
+    const installer = join(MACOS, 'install.sh');
+    const install = readFileSync(installer, 'utf8');
+    const check = install.slice(
+      install.indexOf('if [[ -z $launcher &&'),
+      install.indexOf('# Node: --node-dir'),
+    );
+    const inspect = (path: string) =>
+      spawnSync(
+        'bash',
+        [
+          '-ec',
+          `launcher=$1; here=$2
+       problem() { printf '%s\\n' "$1"; }
+       not_root_only() { printf '%s\\n' 'refused by trust check'; }
+       head() { echo 'unexpected header read' >&2; }
+       ${check}`,
+          'launcher',
+          path,
+          MACOS,
+        ],
+        { encoding: 'utf8' },
+      );
+    const missing = inspect('');
+    expect(missing.status).toBe(0);
+    expect(missing.stderr).toBe('');
+    expect(missing.stdout.trim()).toMatch(/^no keyflap-launch:[^\n]+$/);
+    const refused = inspect(installer);
+    expect(refused.status).toBe(0);
+    expect(refused.stderr).toBe('');
+    expect(refused.stdout.trim()).toMatch(/^--launcher [^\n]+refused by trust check[^\n]*$/);
   });
 
   it('the wrapper is POSIX sh and passes only what the CLI needs', () => {
