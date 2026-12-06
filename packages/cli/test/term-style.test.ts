@@ -19,7 +19,7 @@ const report: DoctorReport = {
   mode: 'dev',
   ok: false,
   checks: [
-    { id: 'node', status: 'ok', detail: 'Node 22.23.5' },
+    { id: 'node', status: 'ok', detail: 'Node 26.14.0' },
     { id: 'daemon', status: 'fail', detail: 'not running', fix: 'keyflap daemon --unprotected' },
     { id: 'phone', status: 'warn', detail: 'no phone paired', fix: 'keyflap daemon --pair' },
     { id: 'mcp', status: 'skip', detail: 'daemon not running' },
@@ -44,8 +44,8 @@ describe('keyflap doctor output', () => {
 
 describe('keyflap setup marks and the daemon banner', () => {
   it('colours ✓ blue and ✗ as an inverted flap, keeping the column', () => {
-    const t = styleMarks('  ✓ Node 22\n  ✗ Chromium missing\nnot ✓ here\n', colour);
-    expect(t).toContain(`  ${colour.ok('✓')} Node 22`);
+    const t = styleMarks('  ✓ Node 26\n  ✗ Chromium missing\nnot ✓ here\n', colour);
+    expect(t).toContain(`  ${colour.ok('✓')} Node 26`);
     expect(t).toContain(` ${colour.bad('✗')}Chromium missing`);
     expect(t).toContain('not ✓ here');
     expect(t).not.toMatch(RED);

@@ -3,6 +3,26 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Internal approver signatures on ML-DSA-65 and Node 26.13.1+ floor (2026-12-04)
+
+- `packages/approver/src/keys.ts` and `packages/signer/src/approval.ts` replace Ed25519 with
+  ML-DSA-65 (NIST FIPS 204) via Node's built-in `node:crypto` (`generateKeyPairSync('ml-dsa-65')`,
+  RFC 9882 JWK `{ kty: 'AKP', alg: 'ML-DSA-65', pub }`, 1,952-byte / 2,603-b64url public key,
+  54-byte PKCS#8 DER private seed, 3,309-byte / 4,412-b64url signature).
+- `verifyApproval` accepts only `'ml-dsa-65'` for local approver keys (plus `'webauthn'` and
+  `'native'` P-256 phone approvals), bounds signature length to 4,412 base64url chars before
+  decode, and preserves the `aab-approval-v1\n` signing domain and all Invariant 6 rules
+  (`mlDsa65Counts` in `approver-mode.ts` / `server.ts`, ignored once any phone is paired, never
+  claims `userVerified: true`, refused on high-risk and `ask-strong`).
+- `ApproverKey.loadOrCreate` auto-rotates a legacy Ed25519 `approver-key.json` to a fresh
+  ML-DSA-65 key (atomic replace with mode `0600`, preserving `keyId`), while failing closed on
+  any other unexpected key type or malformed file.
+- External-standard P-256 paths (RP passkeys, phone WebAuthn, parked native iOS, APNs ES256,
+  Web Push VAPID/ECDH) and symmetric/hash primitives (AES-256-GCM + scrypt, HMAC-SHA256 IPC,
+  SHA-256 audit chain) remain unchanged.
+- `package.json` `engines.node`, `packages/cli/src/doctor.ts` (`MIN_NODE`), and the `verify-aab`
+  launcher now require Node `>=26.13.1`, dropping Node 22 and 24.
+
 ## Bundled Node.js 26 LTS
 
 Linux and macOS installers, the demo image, and CI use Node.js 26.14.0. The installers and

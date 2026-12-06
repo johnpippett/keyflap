@@ -70,7 +70,7 @@ function sourceFiles(dir: string): string[] {
 describe.runIf(process.platform === 'linux')(
   'invariant 6: service mode holds no approval-forging key',
   () => {
-    it('the service-mode signer refuses an approval signed by an Ed25519 approver key', async () => {
+    it('the service-mode signer refuses an approval signed by an ML-DSA-65 approver key', async () => {
       const key = ApproverKey.generate('forger');
       const dev = await spawnSigner({
         socketPath: join(tmpDir(), 'd.sock'),

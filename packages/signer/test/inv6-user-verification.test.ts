@@ -1,12 +1,15 @@
-import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type ApprovalStatement,
+  approvalSigningBytes,
   approverDescriptor,
   fillScope,
+  mlDsa65PublicKey,
   type SignedApproval,
   sha256B64url,
+  verifyApproval,
 } from '../src/approval.ts';
 import { KeyStore } from '../src/keystore.ts';
 import { BUILTIN_HIGH_RISK, isHighRisk, normalizeRiskDomain } from '../src/risk.ts';
@@ -202,7 +205,7 @@ describe('invariant 6: user verification on the approver device', () => {
       expect(signReq((s) => phone.approve(s)).res.ok).toBe(true);
     });
 
-    it('ignores Ed25519 approver keys once a phone is paired', () => {
+    it('ignores ML-DSA-65 approver keys once a phone is paired', () => {
       expect(signReq((s) => terminal.sign(s), 0x01, { userVerified: false }).res).toEqual({
         ok: false,
         error: 'untrusted_approver',
@@ -210,12 +213,48 @@ describe('invariant 6: user verification on the approver device', () => {
     });
   });
 
-  it('an Ed25519 approval can never claim user verification', () => {
+  it('an ML-DSA-65 approval can never claim user verification', () => {
     const res = create('example.com', 'https://example.com', (s) =>
       terminal.sign({ ...s, userVerified: true }),
     );
     expect(res).toEqual({ ok: false, error: 'uv_requires_phone_approver' });
     expect(create('example.com', 'https://example.com', (s) => terminal.sign(s)).ok).toBe(true);
+  });
+
+  it('verifyApproval rejects legacy Ed25519 keys, Ed25519 signatures, and oversized signatures', () => {
+    const ed = generateKeyPairSync('ed25519');
+    const edX = ed.publicKey.export({ format: 'jwk' }).x as string;
+    expect(() => mlDsa65PublicKey(edX)).toThrow('bad approver public key');
+
+    const cd = clientData('webauthn.create', 'https://example.com');
+    const s = statement({ kind: 'webauthn.create', clientDataJSON: cd });
+    const edSig = sign(null, approvalSigningBytes(s), ed.privateKey).toString('base64url');
+    const now = Date.now();
+
+    expect(
+      verifyApproval(
+        { statement: s, approverKeyId: 'legacy-ed', signature: edSig },
+        { mlDsa65: { 'legacy-ed': edX }, webauthn: () => undefined },
+        now,
+      ),
+    ).toEqual({ ok: false, reason: 'bad_signature' });
+
+    expect(
+      verifyApproval(
+        { statement: s, approverKeyId: terminal.keyId, signature: edSig },
+        { mlDsa65: terminal.trusted, webauthn: () => undefined },
+        now,
+      ),
+    ).toEqual({ ok: false, reason: 'bad_signature' });
+
+    const valid = terminal.sign(s);
+    expect(
+      verifyApproval(
+        { statement: s, approverKeyId: terminal.keyId, signature: `${valid.signature as string}A` },
+        { mlDsa65: terminal.trusted, webauthn: () => undefined },
+        now,
+      ),
+    ).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
   describe('high-risk origins', () => {
@@ -227,7 +266,7 @@ describe('invariant 6: user verification on the approver device', () => {
       ['high-risk origin host under a plain rpId', 'example.com', 'https://bank.example.com'],
     ];
     for (const [name, rpId, origin] of cases) {
-      it(`${name}: Ed25519 refused, phone with UV accepted, long lifetime refused`, () => {
+      it(`${name}: ML-DSA-65 refused, phone with UV accepted, long lifetime refused`, () => {
         expect(create(rpId, origin, (s) => terminal.sign(s))).toEqual({
           ok: false,
           error: 'user_verification_required',
