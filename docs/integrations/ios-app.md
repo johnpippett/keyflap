@@ -7,10 +7,9 @@
 > Shipping it to others would need an App Store build and a push relay (APNs only accepts
 > the signing team's key).
 
-**Keyflap** for iPhone works like Duo Mobile: a notification "Approve sign-in to
-github.com?" → open → the request (site, verified origin, agent, your own words,
-credential type, time left) → **Approve** with Face ID, or **Deny**. Lock-screen
-Approve / Deny actions too.
+When Keyflap for iPhone notifies you of a sign-in request, open the app to review it.
+The request shows the site, verified origin, agent, your words, credential type, and time left.
+Select **Approve** to start Face ID, or select **Deny**.
 
 What sets it apart (ARCHITECTURE 6.4, 12): the approval key is a P-256 key generated
 in the iPhone's **Secure Enclave**, and approving *is* signing. The app fetches the
@@ -28,7 +27,7 @@ IMPLEMENTATION_NOTES.md, "Native iOS approver (Phase C)".
 |---|---|---|---|
 | Run on your iPhone | no | yes, via xtool's password login (private Apple APIs); re-install every 7 days | yes |
 | Approvals (Face ID, Secure Enclave) | – | yes, while the app is open (it polls every 2 s) | yes |
-| Push notifications + lock-screen actions | – | **no** (free provisioning can't carry `aps-environment`) | yes |
+| Push notifications | – | **no** (free provisioning can't carry `aps-environment`) | yes |
 | TestFlight / CI uploads | – | no | yes |
 
 Nothing runs on a device without at least a free Apple ID. With a free Apple ID, switch
