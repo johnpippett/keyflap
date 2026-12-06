@@ -90,7 +90,7 @@ esac
 mkdir -p "$dir/$inner/$(dirname "$exe")"
 printf '#!/bin/sh\\necho "Google Chrome for Testing ${CFT_VERSION}"\\n' >"$dir/$inner/$exe"
 chmod 0755 "$dir/$inner/$exe"`,
-  tailscale: `[ "$1" = status ] || exit 2
+  tailscale: `[ "$1" = status ] && [ "\${FAKE_SUDO_TARGET:-}" = '#501' ] || exit 2
 echo '{"BackendState": "Running", "Self": {"DNSName": "mac.tail1234.ts.net."}, "CertDomains": ["mac.tail1234.ts.net"]}'`,
   chmod: 'case $1 in +a|-a*) exit 0 ;; *) exec /realbin/chmod "$@" ;; esac',
   stat: `[ "$1" = -f ] || exec /realbin/stat "$@"
@@ -109,7 +109,9 @@ done
 IFS='
 '
 exec /realbin/install $args`,
-  sudo: `while [ $# -gt 0 ]; do case $1 in -u) shift 2 ;; -n|--) shift ;; *) break ;; esac; done
+  sudo: `target=''
+while [ $# -gt 0 ]; do case $1 in -u) target=$2; shift 2 ;; -n|--) shift ;; *) break ;; esac; done
+FAKE_SUDO_TARGET=$target; export FAKE_SUDO_TARGET
 exec "$@"`,
   launchctl: `d=/fakestate/launchd
 mkdir -p $d
@@ -137,7 +139,10 @@ case $op in
   -list)
     for r in "$d$rec"/*; do [ -f "$r/$key" ] && echo "$(basename "$r") $(cat "$r/$key")"; done; exit 0 ;;
 esac`,
-  id: `case "$1 \${2:-}" in
+  id: `if [ "\${2:-}" = -- ]; then
+  flag=$1; shift 2; set -- "$flag" "$@"
+fi
+case "$1 \${2:-}" in
   "-u alice") echo 501 ;;
   "-gn alice") echo staff ;;
   "-u ") exec /realbin/id -u ;;
