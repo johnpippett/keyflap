@@ -1224,7 +1224,7 @@ describe('agent-led setup: setup pre-selects what it detects', () => {
     sys.uid = 0;
     sys.bins.set('tailscale', '/home/u/bin/tailscale');
     sys.file('/home/u/bin/tailscale', '', 0o755, 1000);
-    sys.dir('/', 0o755, 0).dir('/usr', 0o755, 0).dir('/usr/bin', 0o755, 0);
+    sys.trustedRootPaths.add('/usr/bin/tailscale');
     sys.file('/usr/bin/tailscale', '', 0o755, 0);
     sys.dir('/etc/keyflap', 0o755, 0);
     sys.file(

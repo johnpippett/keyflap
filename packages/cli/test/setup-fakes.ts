@@ -171,6 +171,10 @@ export class FakeSystem implements System {
   }
   rootWrites: { path: string; mode: number; owner?: { uid: number; gid: number } }[] = [];
   tools = new Map<string, ToolCheck>();
+  trustedRootPaths = new Set<string>();
+  rootOnlyProblem(path: string): { detail: string } | null {
+    return this.trustedRootPaths.has(path) ? null : { detail: `${path} is not trusted` };
+  }
   checkTool(path: string, _spec: ToolSpec, pin?: string): ToolCheck {
     const r = this.tools.get(path);
     if (!r)

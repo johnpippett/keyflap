@@ -251,6 +251,10 @@ macOS isolation suite installs this way (IMPLEMENTATION_NOTES "Isolation suite o
 
 ## Install options
 
+Use canonical absolute paths for installer file and directory inputs such as `--bundle` and
+`--node-dir`. The installers reject symbolic links in those paths, including in parent directories.
+On macOS, use `/private/var` instead of `/var` for paths under that directory.
+
 `--user NAME` picks who may use the intent socket (default: the user running sudo).
 Other options: `--mcp-port N`, `--high-risk DOMAIN` (repeatable), `--approver-listen IP:PORT`
 (the approver page's listener, default `127.0.0.1:8766`), `--tls-cert/--tls-key`
@@ -312,6 +316,8 @@ key and the database (see "Upgrading" above). It issues a fresh host token each 
   `sudo keyflap` says "command not found", your sudo's `secure_path` lacks `/usr/local/bin`: run
   `sudo /usr/local/bin/keyflap …`.
   `keyflap daemon` and `--data-dir` are dev-mode only.
+  For password import, use a regular CSV file you own and can read. Under `sudo`, Keyflap reads
+  the export as your user and rejects a symbolic link in place of the file.
 - **The console:** `sudo keyflap` with no command, in a terminal, opens a full-screen console
   with the same look as `sudo keyflap setup`. Its first screen says how many phones are paired,
   whether the approval address is right, and how many agents and passwords there are. From

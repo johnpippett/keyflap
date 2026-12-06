@@ -7,7 +7,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -500,7 +502,7 @@ The full install, which protects more, is the one that uses sudo:`);
     });
 
     it('trusts a file only if root or this user owns it and its directories, and no one else can write them', () => {
-      const d = mkdtempSync(join(root, 'trust-'));
+      const d = realpathSync(mkdtempSync(join(root, 'trust-')));
       const file = (name: string, mode: number) => {
         writeFileSync(join(d, name), '', { mode });
         chmodSync(join(d, name), mode);
@@ -523,6 +525,21 @@ The full install, which protects more, is the one that uses sudo:`);
       expect(verdict(join(sub, 'f'))).toBe('no');
       expect(verdict(join(sticky, 'f'))).toBe('yes');
       expect(verdict(join(d, 'missing'))).toBe('no');
+    });
+
+    it('refuses noncanonical paths when checking bootstrap input trust', () => {
+      const d = realpathSync(mkdtempSync(join(root, 'canonical-')));
+      const target = join(d, 'input');
+      writeFileSync(target, '', { mode: 0o600 });
+      const fileLink = join(d, 'input-link');
+      const dirLink = join(d, 'dir-link');
+      symlinkSync(target, fileLink);
+      symlinkSync(d, dirLink);
+      const verdict = (path: string) =>
+        functions(`trusted ${q(path)} && echo yes || echo no`).stdout.trim();
+      expect(verdict(target)).toBe('yes');
+      expect(verdict(fileLink)).toBe('no');
+      expect(verdict(join(dirLink, 'input'))).toBe('no');
     });
   });
 

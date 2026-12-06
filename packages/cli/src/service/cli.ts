@@ -1,11 +1,18 @@
+import { resolve } from 'node:path';
 import type { AgentListing, PasswordRow } from '@aab/core';
 import { AdminCallError, adminCall } from '@aab/signer/admin-wire';
 import type { AddressState } from '@aab/signer/approver-address';
 import { claudeCodeSnippet, formatAgents, shellQuote } from '../agent.ts';
 import type { Command } from '../args.ts';
 import { formatPasswords, secretReader } from '../password.ts';
-import { formatPreview, planImport, readExport, runImport } from '../password-import.ts';
-import { realSystem, type System } from '../setup/system.ts';
+import {
+  formatPreview,
+  MAX_EXPORT_BYTES,
+  parseExport,
+  planImport,
+  runImport,
+} from '../password-import.ts';
+import { type FileOwner, realSystem, type System } from '../setup/system.ts';
 import { addressRefusalText, clearApproverAddress, serviceAddressWords } from './address.ts';
 import { requireServiceManager, type ServiceManager } from './manager.ts';
 import { SERVICE_PATHS, type ServicePaths } from './paths.ts';
@@ -55,6 +62,28 @@ interface CoreStatus {
 function mcpPortOf(status: CoreStatus): number {
   const port = status.mcpUrl ? Number(new URL(status.mcpUrl).port) : Number.NaN;
   return Number.isInteger(port) && port > 0 ? port : 8765;
+}
+
+function passwordExportOwner(sys: System): FileOwner {
+  const { SUDO_UID, SUDO_GID, SUDO_USER } = sys.env;
+  if (
+    sys.uid !== 0 ||
+    (SUDO_UID === undefined && SUDO_GID === undefined && SUDO_USER === undefined)
+  ) {
+    return { uid: sys.uid, gid: sys.gid };
+  }
+  const uid = Number(SUDO_UID);
+  const gid = Number(SUDO_GID);
+  if (
+    !/^\d+$/.test(SUDO_UID ?? '') ||
+    !/^\d+$/.test(SUDO_GID ?? '') ||
+    uid === 0 ||
+    uid >= 0xffffffff ||
+    gid >= 0xffffffff
+  ) {
+    throw new ServiceCliError('cannot identify the user who ran sudo');
+  }
+  return { uid, gid };
 }
 
 export async function runServiceCommand(
@@ -283,7 +312,10 @@ export async function runServiceCommand(
       return;
     }
     case 'password-import': {
-      const parsed = readExport(cmd.file);
+      const owner = passwordExportOwner(sys);
+      const text = sys.readUserFile(resolve(sys.cwd, cmd.file), owner, MAX_EXPORT_BYTES);
+      if (text === null) throw new ServiceCliError(`can't read ${cmd.file}`);
+      const parsed = parseExport(text);
       const { passwords } = await call<{ passwords: PasswordRow[] }>(
         paths.adminSocket,
         'password.list',

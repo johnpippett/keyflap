@@ -62,6 +62,7 @@ wrapper=/usr/local/bin/keyflap
 chain_problem() {
   local real d uid mode
   real=$(readlink -f "$1" 2>/dev/null) || { echo "$1 (cannot be resolved)"; return 0; }
+  [[ $real == "$1" ]] || { echo "$1 is a symbolic link (or has one on the way) to $real"; return 0; }
   [[ -e $real ]] || { echo "$1 (does not exist)"; return 0; }
   d=$real
   while :; do
@@ -76,12 +77,11 @@ chain_problem() {
 
 # not_root_only PATH: chain_problem, and for a directory anything inside it.
 not_root_only() {
-  local real bad
+  local bad
   bad=$(chain_problem "$1")
   if [[ -n $bad ]]; then echo "$bad"; return 0; fi
-  real=$(readlink -f "$1")
-  if [[ -d $real ]]; then
-    bad=$(find "$real" ! -type l \( ! -user 0 -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null | head -1)
+  if [[ -d $1 ]]; then
+    bad=$(find "$1" ! -type l \( ! -user 0 -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null | head -1)
     if [[ -n $bad ]]; then echo "$bad (not root-owned, or writable by group or others)"; return 0; fi
   fi
 }
@@ -435,15 +435,16 @@ if [[ -z $launcher ]]; then
   problem "no keyflap-launch: run this from an extracted release tarball, or pass --launcher FILE (packages/install/macos/launcher/build.sh output)"
 elif [[ ! -f $launcher ]]; then
   problem "--launcher $launcher is not a file"
-elif [[ $(head -c 4 "$launcher" | od -An -tx1 | tr -d ' \n') != cffaedfe ]]; then
-  problem "--launcher $launcher is not a Mach-O 64-bit program"
 fi
 # Every input root reads must be root-only too (the release dir was checked above).
 for input in "$bundle" "$launcher" "$node_tarball" "$node_dir" "$browsers_dir" "$tls_cert" "$tls_key" "$apns_key" "$op_token_file"; do
   [[ -n $input && -e $input ]] || continue
   bad=$(not_root_only "$input")
-  [[ -z $bad ]] || problem "$input can be changed by someone other than root: $bad. Copy it to a root-only directory first (sudo install -d -m 0700 /var/root/keyflap-input; sudo cp -R … /var/root/keyflap-input/)"
+  [[ -z $bad ]] || problem "$input can be changed by someone other than root: $bad. Copy it to a root-only directory first (sudo install -d -m 0700 /private/var/root/keyflap-input; sudo cp -R … /private/var/root/keyflap-input/)"
 done
+if [[ $(head -c 4 "$launcher" | od -An -tx1 | tr -d ' \n') != cffaedfe ]]; then
+  problem "--launcher $launcher is not a Mach-O 64-bit program"
+fi
 
 # Node: --node-dir, --node-tarball, the release's tarball, or a download.
 node_file=node-v$NODE_VERSION-darwin-arm64.tar.xz

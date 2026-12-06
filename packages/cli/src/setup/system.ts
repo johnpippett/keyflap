@@ -20,7 +20,7 @@ import { request as httpsRequest } from 'node:https';
 import { connect, type LookupFunction } from 'node:net';
 import { delimiter, join } from 'node:path';
 import { unixSocketPathProblem } from '@aab/signer/platform';
-import { checkTool, type ToolCheck, type ToolSpec } from '@aab/sources';
+import { checkTool, rootOnlyProblem, type ToolCheck, type ToolSpec } from '@aab/sources';
 import {
   type FileOwner,
   mkdirUser,
@@ -78,7 +78,7 @@ export interface System extends RootFiles {
   exec(cmd: string, args: string[], opts?: ExecOptions): Promise<ExecResult>;
   which(cmd: string): string | null;
   readFile(path: string): string | null;
-  readUserFile(path: string, owner: FileOwner): string | null;
+  readUserFile(path: string, owner: FileOwner, maxBytes?: number): string | null;
   userFileMode(path: string, owner: FileOwner): number | null;
   writeUserFile(
     path: string,
@@ -91,6 +91,7 @@ export interface System extends RootFiles {
   exists(path: string): boolean;
   stat(path: string): FileStat | null;
   checkTool(path: string, spec: ToolSpec, pin?: string): ToolCheck;
+  rootOnlyProblem: typeof rootOnlyProblem;
   http(url: string, opts?: { method?: string; timeoutMs?: number }): Promise<HttpProbe>;
   connectUnix(path: string, timeoutMs?: number): Promise<boolean>;
   sleep(ms: number): Promise<void>;
@@ -154,7 +155,16 @@ export function realSystem(): System {
           else merged[k] = v;
         }
         let child: ReturnType<typeof spawn>;
+        let groups: number[] | undefined;
         try {
+          if (process.geteuid?.() === 0 && opts.uid !== undefined && opts.uid !== 0) {
+            if (opts.gid === undefined || !process.getgroups || !process.setgroups) {
+              throw new Error('cannot drop supplementary groups without a target gid');
+            }
+            const previous = process.getgroups();
+            process.setgroups([opts.gid]);
+            groups = previous;
+          }
           child = spawn(cmd, args, {
             env: merged,
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -165,6 +175,8 @@ export function realSystem(): System {
         } catch (err) {
           resolve({ code: null, stdout: '', stderr: '', error: (err as Error).message });
           return;
+        } finally {
+          if (groups) process.setgroups?.(groups);
         }
         const out: Buffer[] = [];
         const errb: Buffer[] = [];
@@ -215,6 +227,7 @@ export function realSystem(): System {
     readUserFile,
     userFileMode,
     checkTool: (path, spec, pin) => checkTool(path, spec, pin),
+    rootOnlyProblem,
     writeUserFile,
     mkdirUser,
     exists: (path) => existsSync(path),

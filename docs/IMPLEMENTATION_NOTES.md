@@ -2613,9 +2613,17 @@ the owner's uid, so any agent with a shell) must not steer anything root runs.
   refuses to run if its own directory, any parent, or anything inside isn't root-owned and
   free of group/other write bits, and prints the `/opt/keyflap-release` flow. The same check
   applies to `--bundle`, `--node-tarball`, `--node-dir`, `--browsers-dir`, `--tls-*` and
-  `--apns-key`. A guard rail, not the boundary: it closes the edit-between-extract-and-sudo
+  `--apns-key`. Pass canonical absolute paths: the installers reject a symbolic link in an
+  input path or any of its parents. A guard rail, not the boundary: it closes the edit-between-extract-and-sudo
   window that the README's old quick start left open. The from-source flow copies the
   installer and bundle into `/opt/keyflap-release` first; the isolation harness does the same.
+- **Setup's Tailscale commands.** The bootstrap only probes Tailscale as the invoking user.
+  Guided service setup uses `rootOnlyProblem` before selecting a Tailscale executable for root;
+  an untrusted path runs as the setup user instead. When root spawns a child as that user, setup
+  replaces the supplementary group list for the spawn and restores the parent list immediately.
+- **Password export imports.** Service import uses the caller-owned file reader with the 32 MiB
+  export limit. The standalone reader opens without following a final symlink and checks that
+  the open descriptor is a regular file before reading.
 - **Xvfb (L11).** The installer resolves `Xvfb` (realpath) and checks every component like a
   password tool; `keyflap-core` re-checks `cfg.browser.xvfbBin` with `rootOnlyProblem` before
   each start and refuses to run it otherwise.
