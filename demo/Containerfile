@@ -4,10 +4,10 @@
 #   podman build -f demo/Containerfile --ignorefile demo/Containerfile.dockerignore -t keyflap-demo .
 #   docker build -f demo/Containerfile -t keyflap-demo .      (docker reads the .dockerignore itself)
 #
-# Base: the Playwright image for the pinned Playwright 1.65.1 (Chromium revision 1255, see
+# Base: the Playwright image for the pinned Playwright 1.65.2 (Chromium revision 1255, see
 # packages/shim/package.json), Ubuntu 24.04. Pinned by the multi-arch index digest
 # (linux/amd64 + linux/arm64). Bump it together with Playwright.
-FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+FROM mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \

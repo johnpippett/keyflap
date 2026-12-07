@@ -3,6 +3,16 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Playwright 1.65.2 update (2026-12-06)
+
+- Playwright moves from `1.65.1` to `1.65.2` across workspace manifests and `demo/Containerfile`
+  (multi-arch OCI index digest `sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5`).
+  This release updates bundled Playwright dependencies that had security advisories.
+- Chromium revision remains `1255`, and `CHROME_FOR_TESTING_VERSION` remains `159.0.8154.33`
+  with its existing SHA-256 archive pins in `packages/install/linux/runtime-pins.sh`.
+- `packages/shim/src/native-webauthn-block.ts` is re-verified against Playwright `1.65.2`
+  and Chromium `1255` through the full e2e test suite.
+
 ## Core, signer, and web approver hardening (2026-12-06)
 
 - **MCP locator oracle (`packages/core/src/agent-port.ts`, `packages/mcp/src/tools.ts`, `packages/mcp/src/port.ts`).** `checkCss()` now rejects CSS attribute value matchers (`[...]` containing `=`, `~=`, `|=`, `^=`, `$=`, `*=`) and Playwright text-matching pseudo-classes (`:has-text`, `:text`, `:text-is`, `:text-matches`, `:nth-match`, or escaped pseudo-class names). `browser_open`, `browser_click`, `browser_type`, and `browser_snapshot` serialize per agent (`serializeBrowser`). `browser_snapshot` uses Playwright AI mode (`ariaSnapshot({ mode: 'ai' })`), strips `<iframe>` subtrees, redacts sensitive fields and remembered secrets, and maps interactive elements to random opaque `[ref=r_...]` tokens (`{ ref }` targets). Non-`ref` text/role/label/placeholder locators that match only via a secret substring wait out `actionTimeoutMs` and fail identically to a miss.
