@@ -21,6 +21,14 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Fonts/barlow-400.ttf</string>
+		<string>Fonts/barlow-600.ttf</string>
+		<string>Fonts/barlow-condensed-700.ttf</string>
+		<string>Fonts/barlow-condensed-800.ttf</string>
+		<string>Fonts/martian-mono.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

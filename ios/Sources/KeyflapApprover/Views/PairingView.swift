@@ -104,7 +104,8 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
+                VStack(alignment: .leading, spacing: 18) {
+                    PageHeading(title: "Connect this iPhone")
                     switch flow.step {
                     case .input: input
                     case .working(let message): working(message)
@@ -113,14 +114,15 @@ struct PairingView: View {
                     case .failed(let message): failed(message)
                     }
                 }
-                .padding(20)
+                .padding(24)
             }
-            .background(Theme.background.ignoresSafeArea())
+            .font(Theme.body)
+            .background(Theme.ink.ignoresSafeArea())
             .navigationTitle("Pair a broker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(flow.step == .done(host: doneHost) ? "Done" : "Cancel") {
+                    Button(isDone ? "Done" : "Cancel") {
                         flow.cancel()
                         dismiss()
                     }
@@ -133,9 +135,9 @@ struct PairingView: View {
         }
     }
 
-    private var doneHost: String {
-        if case .done(let h) = flow.step { return h }
-        return ""
+    private var isDone: Bool {
+        if case .done = flow.step { return true }
+        return false
     }
 
     // MARK: Steps
@@ -143,30 +145,31 @@ struct PairingView: View {
     @ViewBuilder
     private var input: some View {
         Text("On the broker machine, the daemon shows a QR code when a phone can pair (or run `keyflap approver qr`).")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(Theme.body)
+            .foregroundStyle(Theme.soft)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
 
         scanner
-            .frame(height: 300)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .frame(minHeight: 210)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
             .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.5), lineWidth: 2)
+                RoundedRectangle(cornerRadius: Theme.radius)
+                    .strokeBorder(Theme.steel, lineWidth: 5)
             )
 
         HStack {
             VStack { Divider() }
-            Text("or").font(.footnote).foregroundStyle(.secondary)
+            Text("or").font(Theme.small).foregroundStyle(Theme.soft)
             VStack { Divider() }
         }
 
         Card {
             Text("Paste the pairing link")
-                .font(.subheadline.weight(.semibold))
+                .font(Theme.label)
+                .textCase(.uppercase)
             TextField("https://…/pair#…", text: $pasted, axis: .vertical)
-                .font(.footnote.monospaced())
+                .font(Theme.data)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -181,15 +184,15 @@ struct PairingView: View {
                 .labelStyle(.titleAndIcon)
                 Spacer()
                 Button("Pair") { flow.start(pasted, model: model) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BoardButton(primary: true))
                     .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
 
         Label("Treat the link like a password: whoever uses it first becomes an approver. It works once and expires after 10 minutes.",
               systemImage: "lock.shield")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(Theme.small)
+            .foregroundStyle(Theme.soft)
     }
 
     @ViewBuilder
@@ -216,18 +219,18 @@ struct PairingView: View {
                 .font(.system(size: 54))
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Button(button, action: action).buttonStyle(.bordered)
+            Text(text).multilineTextAlignment(.center).foregroundStyle(Theme.soft)
+            Button(button, action: action).buttonStyle(BoardButton())
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.card)
+        .background(Theme.lifted)
     }
 
     private func working(_ message: String) -> some View {
         VStack(spacing: 16) {
             ProgressView().controlSize(.large)
-            Text(message).font(.headline).multilineTextAlignment(.center)
+            Text(message).font(Theme.emphasis).multilineTextAlignment(.center)
         }
         .padding(.top, 60)
     }
@@ -239,18 +242,17 @@ struct PairingView: View {
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text("Approve on your other phone")
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(30, relativeTo: .title2))
             Text("\(host) already has a phone. On it, approve the request that shows this code:")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
             Text(check)
-                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .font(Theme.data)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(.vertical, 14)
                 .padding(.horizontal, 20)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Theme.lifted, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityLabel("Check code \(check.map { String($0) }.joined(separator: " "))")
             ProgressView()
         }
@@ -261,18 +263,16 @@ struct PairingView: View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(Theme.approve)
-                .symbolEffect(.bounce, value: host)
+                .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text("Paired with \(host)")
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(30, relativeTo: .title2))
                 .multilineTextAlignment(.center)
             Text("Sign-in requests from this broker will appear here. Approving always takes \(ApprovalKey.biometryName).")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
             Button("Done") { dismiss() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BoardButton(primary: true))
                 .controlSize(.large)
         }
         .padding(.top, 40)
@@ -282,16 +282,19 @@ struct PairingView: View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 56))
-                .foregroundStyle(Theme.notice)
+                .foregroundStyle(Theme.paper)
                 .accessibilityHidden(true)
             Text(message)
-                .multilineTextAlignment(.center)
+                .font(Theme.emphasis)
+                .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+                .background(Theme.paper, in: .rect(cornerRadius: 4))
             Button("Try again") {
                 pasted = ""
                 flow.reset()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(BoardButton(primary: true))
         }
         .padding(.top, 40)
     }

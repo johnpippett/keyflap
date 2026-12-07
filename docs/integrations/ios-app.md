@@ -8,8 +8,10 @@
 > the signing team's key).
 
 When Keyflap for iPhone notifies you of a sign-in request, open the app to review it.
-The request shows the site, verified origin, agent, your words, credential type, and time left.
-Select **Approve** to start Face ID, or select **Deny**.
+The paper card shows the site's verified origin, agent, your words, credential type,
+and time left. Select **Approve** or swipe right to start biometric verification.
+Select **Deny** or swipe left to refuse the request. **Later** closes without deciding.
+After a decision, **Next request** opens the next card if one is waiting.
 
 What sets it apart (ARCHITECTURE 6.4, 12): the approval key is a P-256 key generated
 in the iPhone's **Secure Enclave**, and approving *is* signing. The app fetches the
@@ -168,7 +170,9 @@ signing (XcodeGen project in `ios/xcode/`).
 - The app target (SwiftUI, CryptoKit Secure Enclave, LocalAuthentication, AVFoundation,
   UserNotifications) only compiles against the iOS SDK: xtool locally (needs the .xip),
   or the macOS workflow.
-- App icon: `ios/scripts/make-icon.sh` renders `ios/AppHost/AppIcon.svg`.
+- Brand assets: `uv run ios/scripts/sync-brand.py <brand-directory>` converts the source
+  WOFF2 faces and renders the official icon and mark. This needs Cairo. The app bundles
+  the converted assets and font licenses; it does not fetch fonts at runtime.
 
 ## Privacy and what goes where
 

@@ -24,7 +24,9 @@ targets:
     sources:
       - path: ../AppHost
         excludes:
-          - "AppIcon.svg"
+          - Fonts
+      - path: ../AppHost/Fonts
+        type: folder
     dependencies:
       - package: KeyflapApprover
         product: KeyflapApprover
@@ -38,6 +40,12 @@ targets:
         NSFaceIDUsageDescription: "Face ID approves sign-ins: your approval key in the Secure Enclave only signs after Face ID."
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        UIAppFonts:
+          - Fonts/barlow-400.ttf
+          - Fonts/barlow-600.ttf
+          - Fonts/barlow-condensed-700.ttf
+          - Fonts/barlow-condensed-800.ttf
+          - Fonts/martian-mono.ttf
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:

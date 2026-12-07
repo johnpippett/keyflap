@@ -1143,8 +1143,8 @@ target has never been compiled or run on a device.*
   `clientDataHash`, its key id the `credentialId`, its origin this broker, its check code
   the one shown). **Statement fields the app doesn't know are refused** (the user must
   have seen everything the signature covers); unknown display fields from a newer broker
-  are shown generically. This closes M4's known limit of the broker serving the page that
-  shows the request.
+  are not rendered and block approval until an app version can review them. This closes
+  M4's known limit of the broker serving the page that shows the request.
 - **Canonical encoding across languages.** The Swift core re-implements `canonicalJson`
   (keys sorted by UTF-16 code units, `JSON.stringify` string escaping, integers only within
   ±(2^53−1); a strict parser refuses floats, duplicate keys and lone surrogates), plus
@@ -2102,6 +2102,19 @@ package code changed for it; the decisions:
   `say --claude-code-hook` as a host-side Claude Code hook through `podman exec -i`. No new
   path from the agent. The demo is documented as not a security boundary: an agent with a
   shell as the user can run `podman exec` itself.
+
+## Native iOS branded review stack
+
+The native sheet renders known display fields only. Unknown credential display fields and
+unknown request kinds allow denial, not approval. Decision errors use app-authored wording,
+not names or messages taken from a challenge or response. The web approver is unchanged.
+
+Tapping and swiping go through the same in-app decision path. The app keeps the reviewed
+item in place during a decision so a notification cannot replace it mid-review. A swipe
+must finish horizontally beyond 35% of the card width; it cannot replace statement checks
+or biometric verification. The back of the stack is decorative and exposes no request text
+or actions. Buttons remain available without swiping, and Reduce Motion suppresses the
+card's drag animation.
 
 ## Brand and the phone approver's look (2026-10-22)
 

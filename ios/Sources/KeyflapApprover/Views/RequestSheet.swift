@@ -1,333 +1,306 @@
 import KeyflapApproverCore
 import SwiftUI
 
-/// The incoming-request sheet. Shows only the broker's display fields (invariant 5): the
-/// site's verified origin, the agent's name, the user's own words, the credential type,
-/// and broker-authored lines (time, allow-for window). Approve checks the statement
-/// against exactly this, then signs it with the Secure Enclave key (Face ID).
 struct RequestSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let item: PendingItem
 
     @State private var phase: ApprovalPhase = .idle
-    @State private var denyError: String?
+    @State private var deciding = false
+    @State private var width: CGFloat = 0
+    @GestureState private var drag: CGFloat = 0
+
     private var request: PendingRequest { item.request }
-    private var ended: Bool { !model.isPending(item) && phase != .approved && phase != .denied }
-    private var busy: Bool { ([.checking, .biometry, .sending] as [ApprovalPhase]).contains(phase) }
-
-    var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    switch request.kind {
-                    case .credential(let d): credential(d)
-                    case .pair(let p): pair(p)
-                    case .unknown(let kind): unknown(kind)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 160)
-            }
-            VStack {
-                Spacer()
-                actions
-            }
-            if phase == .approved || phase == .denied {
-                ResultOverlay(approved: phase == .approved)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-        }
-        .animation(.spring(duration: 0.35), value: phase)
-        .sensoryFeedback(.success, trigger: phase) { _, new in new == .approved }
-        .sensoryFeedback(.warning, trigger: phase) { _, new in new == .denied }
-        .sensoryFeedback(.error, trigger: phase) { _, new in new.isFailure }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            switch request.kind {
-            case .credential(let d):
-                Tag(text: d.action == "register" ? "New passkey" : "Sign-in request")
-            case .pair:
-                Tag(text: "Add a phone", color: Theme.notice)
-            case .unknown:
-                Tag(text: "Unknown request", color: .secondary)
-            }
-            Spacer()
-            if !ended {
-                CountdownRing(
-                    expiresAt: request.expiresAt,
-                    total: request.expiresAt - request.createdAt,
-                    now: { model.brokerNow(item.broker) }
-                )
-            }
-        }
-    }
-
-    // MARK: Credential request
-
-    @ViewBuilder
-    private func credential(_ d: Display) -> some View {
-        let host = Formatting.siteHost(d.verifiedOrigin)
-        VStack(alignment: .leading, spacing: 14) {
-            SiteMonogram(host: host)
-            Text(d.action == "register" ? "Add a passkey for" : "Sign in to")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            Text(host)
-                .font(.largeTitle.weight(.bold))
-                .fontDesign(.rounded)
-                .lineLimit(2)
-                .minimumScaleFactor(0.5)
-                .textSelection(.enabled)
-                .accessibilityLabel("Site \(host)")
-            Label {
-                Text(Formatting.clean(d.verifiedOrigin)).font(.footnote.monospaced())
-            } icon: {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.approve)
-            }
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Verified origin \(d.verifiedOrigin), checked by the broker")
-        }
-
-        Card {
-            Text("You said")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            Text("“\(Formatting.clean(d.intentText))”")
-                .font(.title3)
-                .fontDesign(.serif)
-                .italic()
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            Text("\(Date(timeIntervalSince1970: Double(d.intentAt) / 1000), style: .relative) ago")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-
-        Card {
-            DetailRow(icon: "cpu", label: "Agent", value: Formatting.clean(d.agentName))
-            Divider()
-            DetailRow(icon: d.credentialType == "passkey" ? "person.badge.key" : "key.horizontal",
-                      label: "Credential", value: Formatting.credentialLabel(d.credentialType))
-            Divider()
-            DetailRow(icon: "clock", label: "Requested",
-                      value: Date(timeIntervalSince1970: Double(request.createdAt) / 1000).formatted(date: .omitted, time: .standard))
-            Divider()
-            DetailRow(icon: "server.rack", label: "Broker", value: item.broker.host)
-        }
-
-        if let ms = d.allowForMs {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.title3)
-                    .foregroundStyle(Theme.notice)
-                    .accessibilityHidden(true)
-                Text(sentence(Formatting.allowForText(ms: ms)) + ".")
-                    .font(.callout.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.notice.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .accessibilityElement(children: .combine)
-        }
-
-        if !d.extra.isEmpty {
-            Card {
-                Text("Other details from the broker")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(Formatting.extraLines(d.extra), id: \.self) { line in
-                    Text(line).font(.footnote.monospaced())
-                }
-            }
-        }
-    }
-
-    // MARK: Pair request
-
-    @ViewBuilder
-    private func pair(_ p: PairView) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: p.newDevice == "ios-app" ? "iphone.badge.plus" : "plus.app")
-                .font(.system(size: 44))
-                .foregroundStyle(Theme.notice)
-                .accessibilityHidden(true)
-            Text(Formatting.title(for: request))
-                .font(.largeTitle.weight(.bold))
-                .fontDesign(.rounded)
-            Text("Someone used a pairing link to add \(p.newDevice == "ios-app" ? "an iPhone with the Keyflap app" : "a phone") as an approver for \(item.broker.host).")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        Card {
-            Text("Check code")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            Text(p.check)
-                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-                .accessibilityLabel("Check code \(p.check.map { String($0) }.joined(separator: " "))")
-            Label("Approve only if the new phone shows exactly this code. If you didn't start pairing, deny.",
-                  systemImage: "exclamationmark.shield")
-                .font(.callout)
-                .foregroundStyle(Theme.notice)
-        }
-    }
-
-    @ViewBuilder
-    private func unknown(_ kind: String) -> some View {
-        Text("This version of Keyflap can't show this request (\(Formatting.clean(kind))), so it can't be approved here. Update the app, or deny it.")
-            .font(.body)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    // MARK: Actions
-
-    private var actions: some View {
-        VStack(spacing: 10) {
-            if ended {
-                Label("This request has ended: it expired, was withdrawn, or was answered on another phone.",
-                      systemImage: "clock.badge.xmark")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-            } else {
-                statusLine
-                HStack(spacing: 12) {
-                    Button(role: .destructive) {
-                        deny()
-                    } label: {
-                        Label("Deny", systemImage: "xmark")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 56)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.deny)
-                    .disabled(busy)
-                    .accessibilityHint("Refuses this request. No Face ID needed.")
-
-                    if approvable {
-                        Button {
-                            approve()
-                        } label: {
-                            Label("Approve", systemImage: "faceid")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.approve)
-                        .disabled(busy)
-                        .accessibilityHint("Approves with \(ApprovalKey.biometryName)")
-                    }
-                }
-                .buttonBorderShape(.roundedRectangle(radius: 16))
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
-        .background(.regularMaterial)
-    }
+    private var ended: Bool { !model.isPending(item) || request.expiresAt <= model.brokerNow(item.broker) }
+    private var next: PendingItem? { model.pending.first { $0.id != item.id } }
+    private var result: Bool { phase == .approved || phase == .denied }
 
     private var approvable: Bool {
-        if case .unknown = request.kind { return false }
-        return true
+        switch request.kind {
+        case .credential(let display): display.extra.isEmpty
+        case .pair: true
+        case .unknown: false
+        }
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            ScrollView {
+                VStack(spacing: 18) {
+                    header
+                    stack
+                    actions
+                }
+                .padding(24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Theme.ink.ignoresSafeArea())
+        .interactiveDismissDisabled(deciding)
+        .sensoryFeedback(.success, trigger: phase) { _, new in new == .approved }
+        .sensoryFeedback(.warning, trigger: phase) { _, new in new == .denied }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            SectionHeader(title: "Review request")
+            Spacer(minLength: 8)
+            if !deciding {
+                Button("Later") { dismiss() }
+                    .font(Theme.emphasis)
+                    .foregroundStyle(Theme.paper)
+                    .frame(minHeight: 44)
+                    .accessibilityHint("Closes this request without deciding it")
+            }
+        }
+    }
+
+    private var stack: some View {
+        face
+            .background(alignment: .bottom) {
+                if next != nil && !result {
+                    RoundedRectangle(cornerRadius: Theme.radius)
+                        .fill(Theme.steel)
+                        .padding(.horizontal, 10)
+                        .offset(y: 8)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.bottom, next != nil && !result ? 8 : 0)
+    }
+
+    private var face: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(requestLabel).font(Theme.label).textCase(.uppercase).tracking(1.2)
+                Spacer(minLength: 8)
+                if !ended && !result {
+                    Text(Formatting.countdown(ms: request.expiresAt - model.brokerNow(item.broker)))
+                        .font(Theme.data)
+                        .accessibilityLabel("Time remaining")
+                        .accessibilityValue(Formatting.countdown(ms: request.expiresAt - model.brokerNow(item.broker)))
+                }
+            }
+            .foregroundStyle(Theme.paperMuted)
+            rule
+            switch request.kind {
+            case .credential(let display): credential(display)
+            case .pair(let pair): pairing(pair)
+            case .unknown:
+                Text("This version of Keyflap cannot review this request. Update the app, or deny it.")
+                    .font(Theme.body)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.paper, in: RoundedRectangle(cornerRadius: Theme.radius))
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay(alignment: .topTrailing) {
+            if !reduceMotion && meetsThreshold(drag) {
+                stamp(approved: drag > 0)
+                    .padding(12)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+        .offset(x: reduceMotion ? 0 : drag)
+        .rotationEffect(.degrees(reduceMotion || width == 0 ? 0 : Double(drag / width) * 9))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: drag == 0)
+        .simultaneousGesture(swipe, including: deciding || ended || voiceOver ? .none : .all)
+        .accessibilityIdentifier("approval-face")
+    }
+
+    private var requestLabel: String {
+        switch request.kind {
+        case .credential(let display): display.action == "register" ? "New passkey" : "Sign-in request"
+        case .pair: "Add a phone"
+        case .unknown: "Unknown request"
+        }
+    }
+
+    private var rule: some View { Rectangle().fill(Theme.paperRule).frame(height: 1) }
+
+    @ViewBuilder
+    private func credential(_ display: Display) -> some View {
+        let origin = Formatting.clean(display.verifiedOrigin)
+        Text(Formatting.siteHost(origin))
+            .font(Theme.heading(38))
+            .textCase(.uppercase)
+            .foregroundStyle(Theme.blue)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        Text(origin)
+            .font(Theme.data)
+            .foregroundStyle(Theme.paperMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Verified origin: \(origin)")
+        rule
+        field("You said", value: Formatting.clean(display.intentText), font: Theme.emphasis)
+        rule
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                field("Agent", value: Formatting.clean(display.agentName))
+                Spacer(minLength: 0)
+                field("Credential", value: Formatting.credentialLabel(display.credentialType))
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                field("Agent", value: Formatting.clean(display.agentName))
+                field("Credential", value: Formatting.credentialLabel(display.credentialType))
+            }
+        }
+        if let ms = display.allowForMs {
+            rule
+            field("Allow for", value: Formatting.allowForText(ms: ms))
+        }
     }
 
     @ViewBuilder
-    private var statusLine: some View {
-        switch phase {
-        case .checking:
-            ProgressView("Checking the request…").font(.callout)
-        case .biometry:
-            Label("Confirm with \(ApprovalKey.biometryName)", systemImage: "faceid").font(.callout)
-        case .sending:
-            ProgressView("Sending your approval…").font(.callout)
-        case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .foregroundStyle(Theme.deny)
-                .fixedSize(horizontal: false, vertical: true)
-        default:
-            if let denyError {
-                Label(denyError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(Theme.deny)
-            }
+    private func pairing(_ pair: PairView) -> some View {
+        Text("Add another phone?").font(Theme.heading(38)).accessibilityAddTraits(.isHeader)
+        Text("Only approve if the phone you're pairing shows exactly this code.").font(Theme.body)
+        rule
+        field("Check code", value: pair.check, font: Theme.data)
+            .accessibilityLabel("Check code \(pair.check.map(String.init).joined(separator: " "))")
+        field("Broker", value: Formatting.clean(item.broker.origin), font: Theme.data)
+    }
+
+    private func field(_ title: String, value: String, font: Font = Theme.body) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(Theme.label).textCase(.uppercase).tracking(1).foregroundStyle(Theme.paperMuted)
+            Text(value).font(font).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func approve() {
-        guard !busy, !ended else { return }
-        Task {
-            await model.approve(item) { p in phase = p }
-            if phase == .approved { await closeSoon() }
-        }
-    }
-
-    private func deny() {
-        guard !busy else { return }
-        Task {
-            if let err = await model.deny(item) {
-                denyError = err
-            } else {
-                phase = .denied
-                await closeSoon()
-            }
-        }
-    }
-
-    private func closeSoon() async {
-        try? await Task.sleep(nanoseconds: 1_300_000_000)
-        dismiss()
-    }
-
-    private func sentence(_ s: String) -> String {
-        s.prefix(1).uppercased() + s.dropFirst()
-    }
-}
-
-extension ApprovalPhase {
-    var isFailure: Bool {
-        if case .failed = self { return true }
-        return false
-    }
-}
-
-/// The big checkmark / cross after a decision.
-struct ResultOverlay: View {
-    let approved: Bool
-    @State private var shown = false
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: approved ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: 96, weight: .semibold))
-                .foregroundStyle(.white, approved ? Theme.approve : Theme.deny)
-                .symbolEffect(.bounce, value: shown)
-            Text(approved ? "Approved" : "Denied")
-                .font(.title.weight(.bold))
-                .fontDesign(.rounded)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
-        .onAppear { shown = true }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if result {
+            Flap(title: phase == .approved ? "Approved" : "Denied",
+                 icon: phase == .approved ? "checkmark" : "xmark", approved: phase == .approved)
+            continueButton
+        } else if ended {
+            notice("This request has ended. It may have expired or been answered on another phone.")
+            continueButton
+        } else {
+            switch phase {
+            case .checking: ProgressView("Checking the request…")
+            case .biometry: Label("Confirm with \(ApprovalKey.biometryName)", systemImage: "faceid")
+            case .sending: ProgressView("Sending your approval…")
+            case .failed(let message): notice(message)
+            default: EmptyView()
+            }
+            if !approvable {
+                notice("This version of Keyflap cannot approve this request. Update the app, or deny it.")
+            }
+            if !voiceOver {
+                Text(approvable ? "Swipe right to approve, left to deny" : "Swipe left to deny")
+                    .font(Theme.small)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.soft)
+            }
+            HStack(alignment: .top, spacing: 32) {
+                decisionButton(.deny, title: "Deny", icon: "xmark", hint: "Refuses this request without biometric verification")
+                if approvable {
+                    decisionButton(.approve, title: "Approve", icon: "checkmark", hint: "Starts approval with \(ApprovalKey.biometryName)")
+                }
+            }
+            .disabled(deciding)
+        }
+    }
+
+    private var continueButton: some View {
+        Button(next == nil ? "Close" : "Next request") {
+            if let next, model.isPending(next) { model.show(next) } else { dismiss() }
+        }
+        .buttonStyle(BoardButton())
+    }
+
+    private func notice(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark")
+            .font(Theme.emphasis)
+            .foregroundStyle(Theme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.paper, in: .rect(cornerRadius: 4))
+    }
+
+    private enum Decision { case approve, deny }
+
+    private func decisionButton(_ decision: Decision, title: String, icon: String, hint: String) -> some View {
+        Button { decide(decision) } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(decision == .approve ? Theme.paper : Theme.ink)
+                    .frame(width: 58, height: 58)
+                    .background(decision == .approve ? Theme.blue : Theme.paper, in: Circle())
+                Text(title).font(Theme.label).textCase(.uppercase).foregroundStyle(Theme.paper)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(deciding ? 0.5 : 1)
+        .accessibilityLabel(title)
+        .accessibilityHint(hint)
+    }
+
+    private func stamp(approved: Bool) -> some View {
+        Image(systemName: approved ? "checkmark" : "xmark")
+            .font(.title2.weight(.bold))
+            .frame(width: 56, height: 56)
+            .foregroundStyle(approved ? Theme.paper : Theme.ink)
+            .background(approved ? Theme.blue : Theme.paper, in: Circle())
+            .overlay { Circle().strokeBorder(approved ? Theme.paper : Theme.ink, lineWidth: 2) }
+    }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .global)
+            .updating($drag) { value, offset, _ in
+                let x = horizontal(value.translation)
+                if x <= 0 || approvable { offset = x }
+            }
+            .onEnded { value in
+                let x = horizontal(value.translation)
+                if meetsThreshold(x) { decide(x > 0 ? .approve : .deny) }
+            }
+    }
+
+    private func horizontal(_ distance: CGSize) -> CGFloat {
+        abs(distance.width) > abs(distance.height) * 1.5 ? distance.width : 0
+    }
+
+    private func meetsThreshold(_ offset: CGFloat) -> Bool {
+        width > 0 && abs(offset) >= width * 0.35
+    }
+
+    private func decide(_ decision: Decision) {
+        guard !deciding, !result, decision == .deny || approvable,
+              model.beginReview(of: item) else { return }
+        deciding = true
+        phase = .checking
+        Task {
+            defer {
+                model.endReview()
+                deciding = false
+            }
+            switch decision {
+            case .approve:
+                await model.approve(item) { phase = $0 }
+                if case .failed(let message) = phase { phase = .failed("Not approved: \(message)") }
+            case .deny:
+                if let message = await model.deny(item) {
+                    phase = .failed("Not denied: \(message)")
+                } else {
+                    phase = .denied
+                }
+            }
+        }
     }
 }

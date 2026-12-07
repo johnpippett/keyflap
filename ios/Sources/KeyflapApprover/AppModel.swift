@@ -31,13 +31,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var pending: [PendingItem] = []
     @Published private(set) var status: [UUID: BrokerStatus] = [:]
     @Published private(set) var history: [HistoryEntry]
-    @Published var active: PendingItem?
+    @Published private(set) var active: PendingItem?
     @Published private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
     @Published private(set) var pushProblem: String?
     @Published private(set) var refreshing = false
 
     private var clockOffset: [UUID: Int64] = [:]
     private var pushToken: String?
+    private var decisionInProgress = false
     private var pollTask: Task<Void, Never>?
     /// Requests decided on this phone (so a vanished request isn't logged as expired).
     private var decidedHere: Set<String> = []
@@ -157,11 +158,26 @@ final class AppModel: ObservableObject {
     }
 
     func show(_ item: PendingItem) {
+        guard !decisionInProgress else { return }
         offered.insert(item.id)
         active = item
     }
 
-    func isPending(_ item: PendingItem) -> Bool { pending.contains { $0.id == item.id } }
+    func isPending(_ item: PendingItem) -> Bool { pending.contains(item) }
+
+    func closeReview() {
+        if !decisionInProgress { active = nil }
+    }
+
+    // Keep the reviewed item on screen until its decision finishes, even if a notification arrives.
+    func beginReview(of item: PendingItem) -> Bool {
+        guard !decisionInProgress, active == item, isPending(item),
+              item.request.expiresAt > brokerNow(item.broker) else { return false }
+        decisionInProgress = true
+        return true
+    }
+
+    func endReview() { decisionInProgress = false }
 
     // MARK: - Deciding
 
@@ -191,7 +207,7 @@ final class AppModel: ObservableObject {
         } catch ApprovalKey.KeyError.cancelled {
             phase(.idle)
         } catch {
-            phase(.failed(Self.describe(error)))
+            phase(.failed(Self.decisionProblem(error)))
         }
     }
 
@@ -210,8 +226,29 @@ final class AppModel: ObservableObject {
             pending.removeAll { $0.id == item.id }
             return nil
         } catch {
-            return Self.describe(error)
+            return Self.decisionProblem(error)
         }
+    }
+
+    private static func decisionProblem(_ error: Error) -> String {
+        if let statement = error as? StatementError {
+            switch statement {
+            case .unknownField: return "Update Keyflap to review this request."
+            case .malformed: return "The broker sent an invalid statement."
+            case .mismatch: return "The statement no longer matches the request."
+            }
+        }
+        if let broker = error as? BrokerError {
+            switch broker {
+            case .gone, .server(_, "expired"): return "This request has ended."
+            case .notPaired: return "Pair this iPhone with the broker again."
+            default: return "The broker refused the decision."
+            }
+        }
+        if let key = error as? ApprovalKey.KeyError {
+            return key.errorDescription ?? "Biometric verification failed."
+        }
+        return "The decision could not be sent. Check your connection and try again."
     }
 
     private func record(_ item: PendingItem, _ outcome: HistoryEntry.Outcome) {

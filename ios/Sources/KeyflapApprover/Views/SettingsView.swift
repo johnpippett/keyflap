@@ -10,24 +10,29 @@ struct SettingsView: View {
     @State private var note: String?
 
     var body: some View {
-        Form {
+        List {
+            PageHeading(title: "Settings")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             Section {
                 if model.brokers.isEmpty {
-                    Text("Not paired with any broker.").foregroundStyle(.secondary)
+                    Text("Not paired with any broker.").foregroundStyle(Theme.soft)
                 }
                 ForEach(model.brokers) { b in
                     VStack(alignment: .leading, spacing: 4) {
                         BrokerRow(broker: b, status: model.status[b.id] ?? BrokerStatus())
-                        Text(b.origin).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(b.origin).font(Theme.data).foregroundStyle(Theme.soft)
                         Text("Paired \(b.pairedAt.formatted(date: .abbreviated, time: .shortened)) · key \(String(b.keyId.prefix(10)))…")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(Theme.small)
+                            .foregroundStyle(Theme.soft)
                     }
-                    .swipeActions {
-                        Button("Unpair", role: .destructive) { unpairing = b }
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("Unpair") { unpairing = b }
+                            .tint(Theme.steel)
                     }
                     .contextMenu {
-                        Button("Unpair", systemImage: "trash", role: .destructive) { unpairing = b }
+                        Button("Unpair", systemImage: "trash") { unpairing = b }
                     }
                 }
                 Button {
@@ -36,16 +41,17 @@ struct SettingsView: View {
                     Label("Pair a broker", systemImage: "qrcode.viewfinder")
                 }
             } header: {
-                Text("Paired brokers")
+                SectionHeader(title: "Paired brokers")
             } footer: {
                 Text("Swipe left on a broker to unpair. A lost phone is removed on the broker with `keyflap approver remove <id>`.")
             }
+            .listRowBackground(Theme.lifted)
 
             Section {
                 HStack {
                     Label("Notifications", systemImage: "bell.badge")
                     Spacer()
-                    Text(notificationText).foregroundStyle(.secondary)
+                    Text(notificationText).foregroundStyle(Theme.soft)
                 }
                 if model.notificationStatus == .notDetermined {
                     Button("Allow notifications") { Task { await model.requestNotifications() } }
@@ -60,38 +66,47 @@ struct SettingsView: View {
                         Text(b.host).lineLimit(1)
                         Spacer()
                         Text(st.apnsRegistered ? "Push on" : st.apnsConfigured ? "Not registered" : "Push not set up")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.soft)
                     }
-                    .font(.callout)
+                    .font(Theme.body)
                 }
                 if let p = model.pushProblem {
-                    Text(p).font(.caption).foregroundStyle(.secondary)
+                    Text(p).font(Theme.small).foregroundStyle(Theme.soft)
                 }
             } header: {
-                Text("Notifications")
+                SectionHeader(title: "Notifications")
             } footer: {
                 Text("Push needs the broker started with --apns-* options (Apple Developer Program). Without it, requests show up whenever Keyflap is open: it checks every two seconds. Notifications carry only the site's name and a request id.")
             }
+            .listRowBackground(Theme.lifted)
 
             Section {
                 Label("\(ApprovalKey.biometryName) for every approval", systemImage: "faceid")
                 Label("Keys stay in the Secure Enclave", systemImage: "cpu")
                 Label("Denying needs no Face ID", systemImage: "hand.raised")
             } header: {
-                Text("Security")
+                SectionHeader(title: "Security")
             } footer: {
                 Text("Each broker gets its own key, made in this iPhone's Secure Enclave. It can't be copied off the phone, and it only signs after \(ApprovalKey.biometryName) recognises you; enrolling a new face or fingerprint retires it. The app checks every request against what it shows you before signing, and the broker verifies the signature itself.")
             }
+            .listRowBackground(Theme.lifted)
 
-            Section("About") {
+            Section {
                 LabeledContent("Version", value: version)
                 LabeledContent("Approver protocol", value: "native v1")
                 Text("Keyflap signs your AI agents into websites without them ever holding a password or key. This app is where you say yes or no.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.soft)
+            } header: {
+                SectionHeader(title: "About")
             }
+            .listRowBackground(Theme.lifted)
         }
+        .font(Theme.body)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ink.ignoresSafeArea())
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing) { PairingView().environmentObject(model) }
         .confirmationDialog(
             "Unpair \(unpairing?.host ?? "")?",
@@ -99,7 +114,7 @@ struct SettingsView: View {
             titleVisibility: .visible,
             presenting: unpairing
         ) { b in
-            Button("Unpair", role: .destructive) {
+            Button("Unpair") {
                 Task { note = await model.unpair(b) }
             }
         } message: { _ in

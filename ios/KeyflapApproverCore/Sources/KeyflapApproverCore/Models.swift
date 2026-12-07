@@ -13,7 +13,7 @@ public struct Display: Equatable, Sendable {
     public let action: String
     /// M5 `allow-for` window (broker-authored), if approving would also grant one.
     public let allowForMs: Int64?
-    /// Display fields this app version doesn't know (a newer broker). Shown generically.
+    /// A newer broker can add fields that this app cannot interpret for review.
     public let extra: [String: JSONValue]
 
     static let known: Set<String> = [
