@@ -10,11 +10,7 @@ struct SettingsView: View {
     @State private var note: String?
 
     var body: some View {
-        List {
-            PageHeading(title: "Settings")
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+        Form {
             Section {
                 if model.brokers.isEmpty {
                     Text("Not paired with any broker.").foregroundStyle(Theme.soft)
@@ -27,7 +23,7 @@ struct SettingsView: View {
                             .font(Theme.small)
                             .foregroundStyle(Theme.soft)
                     }
-                    .swipeActions(allowsFullSwipe: false) {
+                    .swipeActions {
                         Button("Unpair") { unpairing = b }
                             .tint(Theme.steel)
                     }
@@ -45,7 +41,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Swipe left on a broker to unpair. A lost phone is removed on the broker with `keyflap approver remove <id>`.")
             }
-            .listRowBackground(Theme.lifted)
+            .listRowBackground(Theme.card)
 
             Section {
                 HStack {
@@ -78,7 +74,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Push needs the broker started with --apns-* options (Apple Developer Program). Without it, requests show up whenever Keyflap is open: it checks every two seconds. Notifications carry only the site's name and a request id.")
             }
-            .listRowBackground(Theme.lifted)
+            .listRowBackground(Theme.card)
 
             Section {
                 Label("\(ApprovalKey.biometryName) for every approval", systemImage: "faceid")
@@ -89,24 +85,21 @@ struct SettingsView: View {
             } footer: {
                 Text("Each broker gets its own key, made in this iPhone's Secure Enclave. It can't be copied off the phone, and it only signs after \(ApprovalKey.biometryName) recognises you; enrolling a new face or fingerprint retires it. The app checks every request against what it shows you before signing, and the broker verifies the signature itself.")
             }
-            .listRowBackground(Theme.lifted)
+            .listRowBackground(Theme.card)
 
-            Section {
+            Section("About") {
                 LabeledContent("Version", value: version)
                 LabeledContent("Approver protocol", value: "native v1")
                 Text("Keyflap signs your AI agents into websites without them ever holding a password or key. This app is where you say yes or no.")
                     .font(Theme.body)
                     .foregroundStyle(Theme.soft)
-            } header: {
-                SectionHeader(title: "About")
             }
-            .listRowBackground(Theme.lifted)
+            .listRowBackground(Theme.card)
         }
         .font(Theme.body)
         .scrollContentBackground(.hidden)
-        .background(Theme.ink.ignoresSafeArea())
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing) { PairingView().environmentObject(model) }
         .confirmationDialog(
             "Unpair \(unpairing?.host ?? "")?",

@@ -23,18 +23,16 @@ struct HistoryView: View {
 
     var body: some View {
         List {
-            PageHeading(title: "Activity")
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
             if model.history.isEmpty {
-                Text("Requests you approve or deny on this iPhone appear here.")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.soft)
-                    .listRowBackground(Theme.lifted)
+                ContentUnavailableView(
+                    "No activity yet",
+                    systemImage: "clock",
+                    description: Text("Requests you approve or deny on this iPhone appear here.")
+                )
+                .listRowBackground(Color.clear)
             }
             ForEach(days) { group in
-                Section {
+                Section(group.day.formatted(date: .complete, time: .omitted)) {
                     ForEach(group.entries) { e in
                         VStack(alignment: .leading, spacing: 6) {
                             HistoryRow(entry: e)
@@ -42,20 +40,18 @@ struct HistoryView: View {
                                 Text(Formatting.clean(site))
                                     .font(Theme.data)
                                     .foregroundStyle(Theme.soft)
+                                    .padding(.leading, 40)
                             }
                         }
-                        .padding(.vertical, 4)
-                        .listRowBackground(Theme.lifted)
+                        .padding(.vertical, 2)
+                        .listRowBackground(Theme.card)
                     }
-                } header: {
-                    SectionHeader(title: group.day.formatted(date: .complete, time: .omitted))
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Theme.ink.ignoresSafeArea())
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Activity")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !model.history.isEmpty {
                 Button("Clear") { confirmClear = true }

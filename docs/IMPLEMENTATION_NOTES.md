@@ -2103,18 +2103,15 @@ package code changed for it; the decisions:
   path from the agent. The demo is documented as not a security boundary: an agent with a
   shell as the user can run `podman exec` itself.
 
-## Native iOS branded review stack
+## Native iOS request sheet and branding
 
-The native sheet renders known display fields only. Unknown credential display fields and
-unknown request kinds allow denial, not approval. Decision errors use app-authored wording,
-not names or messages taken from a challenge or response. The web approver is unchanged.
+The app uses Keyflap colors, fonts, and icon with the native navigation and request sheet.
+Only the **Approve** and **Deny** buttons start a decision in the sheet. The app keeps the
+reviewed request in place while it sends the decision, so a notification cannot replace it.
 
-Tapping and swiping go through the same in-app decision path. The app keeps the reviewed
-item in place during a decision so a notification cannot replace it mid-review. A swipe
-must finish horizontally beyond 35% of the card width; it cannot replace statement checks
-or biometric verification. The back of the stack is decorative and exposes no request text
-or actions. Buttons remain available without swiping, and Reduce Motion suppresses the
-card's drag animation.
+The sheet renders known display fields only. For an unknown field or request type, the app
+permits denial but not approval. Decision errors use app text, not text from a broker
+challenge or response. The web approver is unchanged.
 
 ## Brand and the phone approver's look (2026-10-22)
 

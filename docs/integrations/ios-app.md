@@ -8,10 +8,10 @@
 > the signing team's key).
 
 When Keyflap for iPhone notifies you of a sign-in request, open the app to review it.
-The paper card shows the site's verified origin, agent, your words, credential type,
-and time left. Select **Approve** or swipe right to start biometric verification.
-Select **Deny** or swipe left to refuse the request. **Later** closes without deciding.
-After a decision, **Next request** opens the next card if one is waiting.
+The request sheet shows the site's verified origin, agent, your words, credential type,
+and time left. Select **Approve** to start biometric verification or **Deny** to refuse
+the request. Dismiss the sheet to return without deciding. After a decision, the app
+shows the result and returns to the request list.
 
 What sets it apart (ARCHITECTURE 6.4, 12): the approval key is a P-256 key generated
 in the iPhone's **Secure Enclave**, and approving *is* signing. The app fetches the

@@ -104,8 +104,7 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    PageHeading(title: "Connect this iPhone")
+                VStack(spacing: 20) {
                     switch flow.step {
                     case .input: input
                     case .working(let message): working(message)
@@ -114,10 +113,10 @@ struct PairingView: View {
                     case .failed(let message): failed(message)
                     }
                 }
-                .padding(24)
+                .padding(20)
             }
             .font(Theme.body)
-            .background(Theme.ink.ignoresSafeArea())
+            .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Pair a broker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -151,11 +150,11 @@ struct PairingView: View {
             .fixedSize(horizontal: false, vertical: true)
 
         scanner
-            .frame(minHeight: 210)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .frame(height: 300)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.radius)
-                    .strokeBorder(Theme.steel, lineWidth: 5)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Theme.steel, lineWidth: 2)
             )
 
         HStack {
@@ -166,8 +165,7 @@ struct PairingView: View {
 
         Card {
             Text("Paste the pairing link")
-                .font(Theme.label)
-                .textCase(.uppercase)
+                .font(.subheadline.weight(.semibold))
             TextField("https://…/pair#…", text: $pasted, axis: .vertical)
                 .font(Theme.data)
                 .textInputAutocapitalization(.never)
@@ -184,7 +182,8 @@ struct PairingView: View {
                 .labelStyle(.titleAndIcon)
                 Spacer()
                 Button("Pair") { flow.start(pasted, model: model) }
-                    .buttonStyle(BoardButton(primary: true))
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.blue)
                     .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -220,11 +219,11 @@ struct PairingView: View {
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text(text).multilineTextAlignment(.center).foregroundStyle(Theme.soft)
-            Button(button, action: action).buttonStyle(BoardButton())
+            Button(button, action: action).buttonStyle(.bordered)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.lifted)
+        .background(Theme.card)
     }
 
     private func working(_ message: String) -> some View {
@@ -242,17 +241,17 @@ struct PairingView: View {
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text("Approve on your other phone")
-                .font(Theme.heading(30, relativeTo: .title2))
+                .font(Theme.heading(25, relativeTo: .title2))
             Text("\(host) already has a phone. On it, approve the request that shows this code:")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.soft)
             Text(check)
-                .font(Theme.data)
+                .font(Theme.monospace(28, relativeTo: .largeTitle))
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(.vertical, 14)
                 .padding(.horizontal, 20)
-                .background(Theme.lifted, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .accessibilityLabel("Check code \(check.map { String($0) }.joined(separator: " "))")
             ProgressView()
         }
@@ -263,16 +262,17 @@ struct PairingView: View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 72))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.approve)
                 .accessibilityHidden(true)
             Text("Paired with \(host)")
-                .font(Theme.heading(30, relativeTo: .title2))
+                .font(Theme.heading(25, relativeTo: .title2))
                 .multilineTextAlignment(.center)
             Text("Sign-in requests from this broker will appear here. Approving always takes \(ApprovalKey.biometryName).")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.soft)
             Button("Done") { dismiss() }
-                .buttonStyle(BoardButton(primary: true))
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.blue)
                 .controlSize(.large)
         }
         .padding(.top, 40)
@@ -282,19 +282,17 @@ struct PairingView: View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 56))
-                .foregroundStyle(Theme.paper)
+                .foregroundStyle(Theme.notice)
                 .accessibilityHidden(true)
             Text(message)
-                .font(Theme.emphasis)
-                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(12)
-                .background(Theme.paper, in: .rect(cornerRadius: 4))
             Button("Try again") {
                 pasted = ""
                 flow.reset()
             }
-            .buttonStyle(BoardButton(primary: true))
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.blue)
         }
         .padding(.top, 40)
     }
