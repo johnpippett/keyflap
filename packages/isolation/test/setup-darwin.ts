@@ -14,7 +14,7 @@ import {
   waitReady,
 } from './platform.ts';
 
-export const DARWIN_STAGE = '/var/root/keyflap-isolation';
+export const DARWIN_STAGE = '/private/var/root/keyflap-isolation';
 const ORIGIN = 'http://approver.localhost:8766';
 const VERSION = '0.0.0-isolation';
 const NAME = `keyflap-${VERSION}-darwin-arm64`;

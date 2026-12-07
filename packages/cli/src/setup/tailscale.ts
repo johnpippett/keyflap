@@ -6,14 +6,6 @@ export const MACOS_APP_CLI = '/Applications/Tailscale.app/Contents/MacOS/Tailsca
 
 const ROOT_TAILSCALE = ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale'];
 
-function rootOnly(sys: System, path: string): boolean {
-  for (let p = path; ; p = p.slice(0, Math.max(1, p.lastIndexOf('/')))) {
-    const st = sys.stat(p);
-    if (st?.uid !== 0 || (st.mode & 0o022) !== 0) return false;
-    if (p === '/') return true;
-  }
-}
-
 export interface TailscaleCli {
   path: string;
   asUser: boolean;
@@ -28,7 +20,7 @@ export function tailscaleCli(sys: System, service: boolean): TailscaleCli | null
     return p ? { path: p, asUser: false } : null;
   }
   const candidates = [...ROOT_TAILSCALE, ...app].filter(isFile);
-  const root = candidates.find((p) => rootOnly(sys, p));
+  const root = candidates.find((p) => sys.rootOnlyProblem(p) === null);
   if (root) return { path: root, asUser: false };
   return candidates[0] ? { path: candidates[0], asUser: true } : null;
 }

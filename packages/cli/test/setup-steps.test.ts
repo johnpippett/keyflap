@@ -1224,7 +1224,7 @@ describe('agent-led setup: setup pre-selects what it detects', () => {
     sys.uid = 0;
     sys.bins.set('tailscale', '/home/u/bin/tailscale');
     sys.file('/home/u/bin/tailscale', '', 0o755, 1000);
-    sys.dir('/', 0o755, 0).dir('/usr', 0o755, 0).dir('/usr/bin', 0o755, 0);
+    sys.trustedRootPaths.add('/usr/bin/tailscale');
     sys.file('/usr/bin/tailscale', '', 0o755, 0);
     sys.dir('/etc/keyflap', 0o755, 0);
     sys.file(
@@ -1248,7 +1248,10 @@ describe('agent-led setup: setup pre-selects what it detects', () => {
     const p = new ScriptedPrompter([{ q: /^Run it\? \[Y\/n\]$/, a: 'n' }]);
     const c = ctx(sys, b, p, { paths: LINUX_SERVICE_PATHS });
     await approverStep(c);
-    expect(sys.execs.map((e) => e.cmd)).toEqual(['/usr/bin/tailscale', '/usr/bin/tailscale']);
+    expect(sys.execs.map((e) => [e.cmd, e.opts.uid])).toEqual([
+      ['/usr/bin/tailscale', undefined],
+      ['/usr/bin/tailscale', undefined],
+    ]);
     expect(c.output()).toContain(
       '$ /usr/bin/tailscale serve --bg --https=8766 http://127.0.0.1:8766',
     );

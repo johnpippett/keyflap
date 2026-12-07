@@ -46,6 +46,7 @@ die() {
 not_root_only() {
   local real d uid mode bad
   real=$(readlink -f -- "$1" 2>/dev/null) || { echo "$1 (cannot be resolved)"; return 0; }
+  [[ $real == "$1" ]] || { echo "$1 is a symbolic link (or has one on the way) to $real"; return 0; }
   [[ -e $real ]] || { echo "$1 (does not exist)"; return 0; }
   d=$real
   while :; do

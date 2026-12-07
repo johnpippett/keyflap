@@ -111,7 +111,7 @@ function checkOpened(fd: number, path: string, owner: FileOwner): Stats {
   return st;
 }
 
-export function readUserFile(path: string, owner: FileOwner): string | null {
+export function readUserFile(path: string, owner: FileOwner, maxBytes = MAX_READ): string | null {
   return asOwner(owner, () => {
     checkUserPath(path);
     let fd: number;
@@ -127,7 +127,7 @@ export function readUserFile(path: string, owner: FileOwner): string | null {
     }
     try {
       const st = checkOpened(fd, path, owner);
-      if (st.size > MAX_READ) throw new UnsafePathError(`${path} is too large`);
+      if (st.size > maxBytes) throw new UnsafePathError(`${path} is too large`);
       return readFileSync(fd, 'utf8');
     } finally {
       closeSync(fd);

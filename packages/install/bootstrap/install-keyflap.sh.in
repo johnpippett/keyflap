@@ -419,6 +419,7 @@ trusted() {
   local real d om uid mode me
   me=$(id -u)
   real=$(readlink -f -- "$1" 2>/dev/null) || return 1
+  [ "$real" = "$1" ] || return 1
   [ -e "$real" ] || return 1
   d=$real
   while :; do
@@ -488,16 +489,21 @@ valid_origin() {
 }
 
 tailscale_status() {
-  local c
+  local c caller_uid
+  if [ "$EUID" -eq 0 ]; then
+    [ -n "${SUDO_USER:-}" ] || return 1
+    caller_uid=$(id -u -- "$SUDO_USER" 2>/dev/null) || return 1
+    [ "$caller_uid" -gt 0 ] || return 1
+  fi
   for c in "$(command -v tailscale 2>/dev/null || true)" \
     /Applications/Tailscale.app/Contents/MacOS/Tailscale /usr/local/bin/tailscale /usr/bin/tailscale; do
     [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ] || continue
-    if trusted "$c"; then
-      "$c" status --json --peers=false </dev/null 2>/dev/null || true
+    if [ "$EUID" -eq 0 ]; then
+      sudo -n -u "#$caller_uid" -- "$c" status --json --peers=false </dev/null 2>/dev/null || true
       return 0
     fi
-    if [ "$EUID" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
-      sudo -n -u "$SUDO_USER" -- "$c" status --json --peers=false </dev/null 2>/dev/null || true
+    if trusted "$c"; then
+      "$c" status --json --peers=false </dev/null 2>/dev/null || true
       return 0
     fi
     say "Not running $c: someone other than you can change it." >&2

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { hasUnsafeText, parseTotpInput, printable, siteDomain, type TotpInput } from '@aab/core';
 
 type Out = (text: string) => void;
 
 export class ImportError extends Error {}
 
-const MAX_FILE_BYTES = 32 * 1024 * 1024;
+export const MAX_EXPORT_BYTES = 32 * 1024 * 1024;
 
 export type ExportFormat = 'apple' | 'chrome' | 'firefox' | '1password' | 'bitwarden' | 'csv';
 
@@ -101,17 +101,22 @@ function detectFormat(header: string[]): ExportFormat {
 }
 
 export function readExport(path: string): ParsedExport {
-  let size: number;
-  try {
-    size = statSync(path).size;
-  } catch {
-    throw new ImportError(`can't read ${path}`);
-  }
-  if (size > MAX_FILE_BYTES) throw new ImportError(`${path} is larger than 32 MB`);
   let text: string;
   try {
-    text = readFileSync(path, 'utf8');
-  } catch {
+    const fd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
+    );
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile()) throw new ImportError(`${path} is not a regular file`);
+      if (st.size > MAX_EXPORT_BYTES) throw new ImportError(`${path} is larger than 32 MB`);
+      text = readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+  } catch (err) {
+    if (err instanceof ImportError) throw err;
     throw new ImportError(`can't read ${path}`);
   }
   return parseExport(text);
