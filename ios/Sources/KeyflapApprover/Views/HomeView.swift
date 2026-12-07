@@ -162,7 +162,7 @@ struct WelcomeCard: View {
         Card(padding: 20) {
             Text("How it works")
                 .font(Theme.emphasis)
-            Step(n: 1, text: "On the broker machine, start the daemon with --approver phone. It prints a pairing QR code.")
+            Step(n: 1, text: "On the broker machine, start the daemon with `--approver phone`. It prints a pairing QR code.")
             Step(n: 2, text: "Scan it here. This iPhone makes an approval key in its Secure Enclave, protected by \(ApprovalKey.biometryName).")
             Step(n: 3, text: "When an agent needs to sign in, you see the site, the agent and your own words, and approve with \(ApprovalKey.biometryName).")
             Button(action: pair) {
@@ -180,7 +180,7 @@ struct WelcomeCard: View {
 
     struct Step: View {
         let n: Int
-        let text: String
+        let text: LocalizedStringKey
 
         var body: some View {
             HStack(alignment: .top, spacing: 12) {

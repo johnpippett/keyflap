@@ -72,7 +72,7 @@ struct SettingsView: View {
             } header: {
                 SectionHeader(title: "Notifications")
             } footer: {
-                Text("Push needs the broker started with --apns-* options (Apple Developer Program). Without it, requests show up whenever Keyflap is open: it checks every two seconds. Notifications carry only the site's name and a request id.")
+                Text("Push needs the broker started with `--apns-*` options (Apple Developer Program). Without it, requests show up whenever Keyflap is open: it checks every two seconds. Notifications carry only the site's name and a request id.")
             }
             .listRowBackground(Theme.card)
 
