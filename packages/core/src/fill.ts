@@ -14,6 +14,7 @@ const MAX_SCANNED_INPUTS = 200;
 const SUBMIT_IN_FORM_CSS =
   'button:not([type]), button[type="submit" i], input[type="submit" i], input[type="image" i]';
 const SUBMIT_NAME = /^\s*(next|continue|sign ?in|log ?in|login|submit|verify)\s*$/i;
+const HTML_ASCII_WHITESPACE = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
 
 export interface FillStep {
   kind: FillStepKind;
@@ -79,10 +80,12 @@ async function formSubmitsTo(page: Page, field: PwLocator, domain: string): Prom
     }
   }
   for (const t of targets) {
-    if (t === null || t.trim() === '') continue;
+    if (t === null) continue;
+    const action = t.replace(HTML_ASCII_WHITESPACE, '');
+    if (action === '') continue;
     let url: URL;
     try {
-      url = new URL(t, base);
+      url = new URL(action, base);
     } catch {
       return false;
     }
