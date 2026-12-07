@@ -1,5 +1,6 @@
 import KeyflapApproverCore
 import SwiftUI
+import UIKit
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
@@ -27,11 +28,14 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 9) {
-                    Image("KeyflapMark.png", bundle: .main)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .accessibilityHidden(true)
+                    if let mark = UIImage(named: "KeyflapMark.png", in: .main, compatibleWith: nil) {
+                        Image(uiImage: mark)
+                            .renderingMode(.original)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                    }
                     Text("Keyflap").font(Theme.heading(26, relativeTo: .headline)).textCase(.uppercase).tracking(1)
                 }
             }
