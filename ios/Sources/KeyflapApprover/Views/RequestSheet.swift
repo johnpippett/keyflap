@@ -8,13 +8,10 @@ import SwiftUI
 struct RequestSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    let active: ActiveRequest
+    let item: PendingItem
 
     @State private var phase: ApprovalPhase = .idle
     @State private var denyError: String?
-    @State private var started = false
-
-    private var item: PendingItem { active.item }
     private var request: PendingRequest { item.request }
     private var ended: Bool { !model.isPending(item) && phase != .approved && phase != .denied }
     private var busy: Bool { ([.checking, .biometry, .sending] as [ApprovalPhase]).contains(phase) }
@@ -48,12 +45,6 @@ struct RequestSheet: View {
         .sensoryFeedback(.success, trigger: phase) { _, new in new == .approved }
         .sensoryFeedback(.warning, trigger: phase) { _, new in new == .denied }
         .sensoryFeedback(.error, trigger: phase) { _, new in new.isFailure }
-        .task {
-            // Lock-screen Approve: show the details first, then start Face ID.
-            guard active.autoApprove, !started else { return }
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            approve()
-        }
     }
 
     // MARK: Header
@@ -283,7 +274,6 @@ struct RequestSheet: View {
 
     private func approve() {
         guard !busy, !ended else { return }
-        started = true
         Task {
             await model.approve(item) { p in phase = p }
             if phase == .approved { await closeSoon() }
@@ -292,7 +282,6 @@ struct RequestSheet: View {
 
     private func deny() {
         guard !busy else { return }
-        started = true
         Task {
             if let err = await model.deny(item) {
                 denyError = err

@@ -10,14 +10,6 @@ struct PendingItem: Identifiable, Equatable {
     var id: String { "\(broker.id.uuidString)#\(request.id)" }
 }
 
-/// What the request sheet shows; `autoApprove` when opened from the lock-screen Approve
-/// action (the sheet appears with the details, then Face ID starts).
-struct ActiveRequest: Identifiable, Equatable {
-    let item: PendingItem
-    let autoApprove: Bool
-    var id: String { item.id }
-}
-
 struct BrokerStatus: Equatable {
     enum Reachability: Equatable { case unknown, online, offline(String), unpaired }
     var reachability: Reachability = .unknown
@@ -35,11 +27,11 @@ enum ApprovalPhase: Equatable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published private(set) var brokers: [PairedBroker] = LocalStore.brokers()
+    @Published private(set) var brokers: [PairedBroker]
     @Published private(set) var pending: [PendingItem] = []
     @Published private(set) var status: [UUID: BrokerStatus] = [:]
-    @Published private(set) var history: [HistoryEntry] = LocalStore.history()
-    @Published var active: ActiveRequest?
+    @Published private(set) var history: [HistoryEntry]
+    @Published var active: PendingItem?
     @Published private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
     @Published private(set) var pushProblem: String?
     @Published private(set) var refreshing = false
@@ -51,18 +43,31 @@ final class AppModel: ObservableObject {
     private var decidedHere: Set<String> = []
     /// Requests already offered in the sheet once (don't re-pop after "Later").
     private var offered: Set<String> = []
-    private var openRequest: (id: String?, autoApprove: Bool)?
+    private let makeClient: (PairedBroker) -> BrokerClient
+    private let saveHistory: ([HistoryEntry]) -> Void
+
+    init(
+        brokers: [PairedBroker] = LocalStore.brokers(),
+        history: [HistoryEntry] = LocalStore.history(),
+        makeClient: @escaping (PairedBroker) -> BrokerClient = {
+            BrokerClient(origin: $0.origin, deviceToken: $0.deviceToken, transport: URLSessionTransport())
+        },
+        saveHistory: @escaping ([HistoryEntry]) -> Void = LocalStore.saveHistory
+    ) {
+        self.brokers = brokers
+        self.history = history
+        self.makeClient = makeClient
+        self.saveHistory = saveHistory
+    }
 
     // MARK: - Clock
 
     nonisolated static var nowMs: Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }
 
-    /// The broker's clock, from the offset seen in its last state answer.
+    /// Only the queue and its countdowns use the broker's clock estimate.
     func brokerNow(_ b: PairedBroker) -> Int64 { Self.nowMs + (clockOffset[b.id] ?? 0) }
 
-    func client(for b: PairedBroker) -> BrokerClient {
-        BrokerClient(origin: b.origin, deviceToken: b.deviceToken, transport: URLSessionTransport())
-    }
+    func client(for b: PairedBroker) -> BrokerClient { makeClient(b) }
 
     // MARK: - Polling
 
@@ -85,13 +90,24 @@ final class AppModel: ObservableObject {
     }
 
     func refresh() async {
+        await refreshQueue()
+        // A new request opens its sheet when nothing else is showing.
+        if active == nil, let next = pending.first(where: { !offered.contains($0.id) }) {
+            show(next)
+        }
+    }
+
+    /// Notifications cannot act on cached items from an unreachable broker.
+    @discardableResult
+    private func refreshQueue() async -> [PendingItem] {
         guard !brokers.isEmpty else {
             pending = []
-            return
+            return []
         }
         refreshing = true
         defer { refreshing = false }
-        var items: [PendingItem] = []
+        var freshItems: [PendingItem] = []
+        var cachedItems: [PendingItem] = []
         await withTaskGroup(of: (PairedBroker, Result<BrokerState, Error>, Int64).self) { group in
             for b in brokers {
                 let c = client(for: b)
@@ -105,6 +121,7 @@ final class AppModel: ObservableObject {
                 }
             }
             for await (b, result, sent) in group {
+                guard brokers.contains(where: { $0.id == b.id }) else { continue }
                 var st = status[b.id] ?? BrokerStatus()
                 switch result {
                 case .success(let state):
@@ -114,7 +131,7 @@ final class AppModel: ObservableObject {
                     st.lastSeen = Date()
                     st.apnsConfigured = state.apnsConfigured
                     st.apnsRegistered = state.apnsRegistered
-                    items += state.pending.map { PendingItem(broker: b, request: $0) }
+                    freshItems += state.pending.map { PendingItem(broker: b, request: $0) }
                 case .failure(let error):
                     if case BrokerError.notPaired = error {
                         st.reachability = .unpaired
@@ -122,40 +139,26 @@ final class AppModel: ObservableObject {
                         st.reachability = .offline(Self.describe(error))
                     }
                     // Keep showing what we had for an unreachable broker until it expires.
-                    items += pending.filter { $0.broker.id == b.id && $0.request.expiresAt > brokerNow(b) }
+                    cachedItems += pending.filter { $0.broker.id == b.id && $0.request.expiresAt > brokerNow(b) }
                 }
                 status[b.id] = st
             }
         }
-        items.sort { $0.request.createdAt < $1.request.createdAt }
+        let pairedIds = Set(brokers.map(\.id))
+        freshItems.removeAll { !pairedIds.contains($0.broker.id) }
+        cachedItems.removeAll { !pairedIds.contains($0.broker.id) }
+        let items = (freshItems + cachedItems).sorted { $0.request.createdAt < $1.request.createdAt }
         let newIds = Set(items.map(\.id))
         for gone in pending where !newIds.contains(gone.id) && !decidedHere.contains(gone.id) {
             record(gone, .expired)
         }
         pending = items
-        presentIfNeeded()
-    }
-
-    private func presentIfNeeded() {
-        if let open = openRequest {
-            if let id = open.id, let item = pending.first(where: { $0.request.id == id }) {
-                openRequest = nil
-                offered.insert(item.id)
-                active = ActiveRequest(item: item, autoApprove: open.autoApprove)
-                return
-            }
-            if open.id == nil { openRequest = nil }
-        }
-        // Duo-like: a new request opens its sheet when nothing else is showing.
-        if active == nil, let next = pending.first(where: { !offered.contains($0.id) }) {
-            offered.insert(next.id)
-            active = ActiveRequest(item: next, autoApprove: false)
-        }
+        return freshItems
     }
 
     func show(_ item: PendingItem) {
         offered.insert(item.id)
-        active = ActiveRequest(item: item, autoApprove: false)
+        active = item
     }
 
     func isPending(_ item: PendingItem) -> Bool { pending.contains { $0.id == item.id } }
@@ -174,10 +177,7 @@ final class AppModel: ObservableObject {
         do {
             phase(.checking)
             let ch = try await c.challenge(id: item.request.id)
-            try StatementCheck.verify(
-                ch.statement, for: item.request, descriptor: ch.descriptor,
-                brokerOrigin: b.origin, now: brokerNow(b)
-            )
+            try verify(ch, for: item)
             phase(.biometry)
             let sig = try await ApprovalKey.sign(
                 ch.statement.nativeSigningBytes, keyData: keyData, reason: Self.reason(for: item.request)
@@ -193,6 +193,13 @@ final class AppModel: ObservableObject {
         } catch {
             phase(.failed(Self.describe(error)))
         }
+    }
+
+    func verify(_ challenge: Challenge, for item: PendingItem) throws {
+        try StatementCheck.verify(
+            challenge.statement, for: item.request, descriptor: challenge.descriptor,
+            brokerOrigin: item.broker.origin, now: Self.nowMs
+        )
     }
 
     func deny(_ item: PendingItem) async -> String? {
@@ -211,12 +218,12 @@ final class AppModel: ObservableObject {
         let e = HistoryEntry(request: item.request, brokerOrigin: item.broker.origin, outcome: outcome, at: Date())
         history.removeAll { $0.id == e.id }
         history.insert(e, at: 0)
-        LocalStore.saveHistory(history)
+        saveHistory(history)
     }
 
     func clearHistory() {
         history = []
-        LocalStore.saveHistory([])
+        saveHistory([])
     }
 
     static func reason(for r: PendingRequest) -> String {
@@ -312,26 +319,17 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// From a notification tap or the lock-screen Approve: show that request once known.
-    func openFromNotification(requestId: String?, autoApprove: Bool) {
-        if let rid = requestId, let item = pending.first(where: { $0.request.id == rid }) {
-            offered.insert(item.id)
-            active = ActiveRequest(item: item, autoApprove: autoApprove)
-            return
+    func openFromNotification(_ target: Push.Target?) async {
+        let fresh = await refreshQueue()
+        if let target, let item = target.match(in: fresh) {
+            show(item)
         }
-        openRequest = (requestId, autoApprove)
-        Task { await refresh() }
     }
 
-    /// The lock-screen Deny: needs only the bearer token, no Face ID.
-    func denyFromNotification(requestId: String) async {
-        await refresh()
-        if let item = pending.first(where: { $0.request.id == requestId }) {
+    func denyFromNotification(_ target: Push.Target) async {
+        let fresh = await refreshQueue()
+        if let item = target.match(in: fresh) {
             _ = await deny(item)
-            return
-        }
-        for b in brokers {
-            try? await client(for: b).deny(id: requestId)
         }
     }
 }

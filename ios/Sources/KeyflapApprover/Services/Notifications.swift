@@ -6,9 +6,24 @@ import UserNotifications
 /// token. Pushes come only when the paid developer program is set up and the broker runs
 /// with --apns-*; without them the app polls while open.
 enum Push {
-    static let category = "AAB_APPROVAL"
-    static let approveAction = "AAB_APPROVE"
     static let denyAction = "AAB_DENY"
+
+    struct Target {
+        let brokerId: UUID
+        let requestId: String
+
+        init?(userInfo: [AnyHashable: Any]) {
+            guard let aab = userInfo["aab"] as? [String: Any],
+                  let brokerId = aab["brokerId"] as? String, let id = UUID(uuidString: brokerId),
+                  let rid = aab["rid"] as? String, !rid.isEmpty, rid.count <= 128 else { return nil }
+            self.brokerId = id
+            self.requestId = rid
+        }
+
+        func match(in items: [PendingItem]) -> PendingItem? {
+            items.first { $0.broker.id == brokerId && $0.request.id == requestId }
+        }
+    }
 
     /// Debug builds (xtool dev) talk to the APNs sandbox; release builds (TestFlight, App
     /// Store) to production. The broker sends to whichever the device reports.
@@ -20,32 +35,21 @@ enum Push {
         #endif
     }
 
-    /// Approve opens the app (foreground) after unlocking (authenticationRequired); the
-    /// Secure Enclave signature then asks for Face ID itself, with the request on screen.
-    /// Deny works from the lock screen without unlocking: a denial needs no key, fails
-    /// closed, and a forged one could only refuse a sign-in (see docs).
-    static func registerCategories() {
-        let approve = UNNotificationAction(
-            identifier: approveAction,
-            title: "Approve",
-            options: [.foreground, .authenticationRequired],
-            icon: UNNotificationActionIcon(systemImageName: "faceid")
-        )
+    static let approvalCategory: UNNotificationCategory = {
         let deny = UNNotificationAction(
             identifier: denyAction,
             title: "Deny",
             options: [.destructive],
             icon: UNNotificationActionIcon(systemImageName: "xmark.circle")
         )
-        let cat = UNNotificationCategory(
-            identifier: category,
-            actions: [approve, deny],
+        return UNNotificationCategory(
+            identifier: "AAB_APPROVAL",
+            actions: [deny],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: "Sign-in request",
             options: []
         )
-        UNUserNotificationCenter.current().setNotificationCategories([cat])
-    }
+    }()
 
     static func requestPermission() async -> Bool {
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
@@ -57,11 +61,17 @@ enum Push {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
-    /// The request id a notification carries (`aab.rid`), if any.
-    static func requestId(from userInfo: [AnyHashable: Any]) -> String? {
-        guard let aab = userInfo["aab"] as? [String: Any], let rid = aab["rid"] as? String,
-              !rid.isEmpty, rid.count <= 128 else { return nil }
-        return rid
+    @MainActor
+    static func handle(action: String, userInfo: [AnyHashable: Any], model: AppModel) async {
+        let target = Target(userInfo: userInfo)
+        switch action {
+        case UNNotificationDefaultActionIdentifier:
+            await model.openFromNotification(target)
+        case denyAction:
+            if let target { await model.denyFromNotification(target) }
+        default:
+            break
+        }
     }
 }
 
@@ -71,7 +81,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        Push.registerCategories()
+        UNUserNotificationCenter.current().setNotificationCategories([Push.approvalCategory])
         Task {
             let status = await Push.authorizationStatus()
             if status == .authorized || status == .provisional {
@@ -91,13 +101,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in AppModel.shared.pushUnavailable(error.localizedDescription) }
     }
 
-    /// In the foreground: refresh and show the request sheet instead of a banner.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let rid = Push.requestId(from: notification.request.content.userInfo)
-        await MainActor.run { AppModel.shared.openFromNotification(requestId: rid, autoApprove: false) }
+        await Push.handle(
+            action: UNNotificationDefaultActionIdentifier,
+            userInfo: notification.request.content.userInfo,
+            model: AppModel.shared
+        )
         return []
     }
 
@@ -105,14 +117,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let rid = Push.requestId(from: response.notification.request.content.userInfo)
-        switch response.actionIdentifier {
-        case Push.denyAction:
-            if let rid { await AppModel.shared.denyFromNotification(requestId: rid) }
-        case Push.approveAction:
-            await MainActor.run { AppModel.shared.openFromNotification(requestId: rid, autoApprove: true) }
-        default:
-            await MainActor.run { AppModel.shared.openFromNotification(requestId: rid, autoApprove: false) }
-        }
+        await Push.handle(
+            action: response.actionIdentifier,
+            userInfo: response.notification.request.content.userInfo,
+            model: AppModel.shared
+        )
     }
 }

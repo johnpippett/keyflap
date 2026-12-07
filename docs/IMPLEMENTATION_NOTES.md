@@ -1134,7 +1134,7 @@ target has never been compiled or run on a device.*
   `isUserVerifiedMethod`.
 - **What the app checks before it signs** (`StatementCheck` in the Swift core; the
   signer re-checks its own rules): request id, `userVerified`, lifetime (≤ 5 min, ≤ 60 s
-  when `strong`), freshness against the broker's clock (offset from each state answer),
+  when `strong`), freshness against the phone's clock,
   `verifiedOrigin` equal to the origin shown and within `rpId`, kind consistent with what
   was shown (`webauthn.get`/`.create` vs sign-in/register passkey, `fill` with
   `clientDataHash` = hash of the fill scope of the credential type shown), M5 grants (a
@@ -1158,9 +1158,8 @@ target has never been compiled or run on a device.*
   `state` returns only the display fields (invariant 5), the request's expiry and the
   broker's clock; `challenge` returns the statement (fixed then, as for passkeys) and, for
   "add a phone", the new key's descriptor. A device can approve only with its own key.
-  Deny needs only the token: **a forged deny is a denial of service, never a sign-in**, so
-  the lock-screen Deny works without unlocking or Face ID. `unpair` drops the device and
-  untrusts its key unless it is the last phone (`last_approver_needs_admin`, as before).
+  Deny needs only the token. A denial cannot permit a sign-in. `unpair` drops the device
+  and untrusts its key unless it is the last phone (`last_approver_needs_admin`, as before).
 - **Push: APNs** (`packages/approver/src/apns.ts`, node:http2 + node:crypto): token auth
   with the owner's .p8 (ES256 JWT, `kid` + `iss` + `iat`, cached 50 min, dropped on
   `ExpiredProviderToken`), topic = bundle id, sandbox or production per device (the app
@@ -1171,9 +1170,11 @@ target has never been compiled or run on a device.*
   github.com?"), never the user's words, agent or anything secret; Apple sees it, so
   `--apns-generic` sends fixed text instead. (A Notification Service Extension could fetch
   the text on the phone instead; not done.) Tested against a local fake APNs (h2c).
-- **Lock-screen Approve** is `.foreground` + `.authenticationRequired`: it opens the
-  request sheet with all its details and then starts Face ID for the signature; it never
-  approves from the notification text alone.
+- **Notification actions**: the notification cannot approve a request. Approval requires an
+  explicit action on the request sheet. The app targets an open or Deny only when `aab.brokerId`
+  is the UUID of a pairing on that phone and `aab.rid` matches a fresh pending request from that
+  broker. The current sender does not include `brokerId`. A tap on an unscoped notification can
+  refresh the queue but does not select a request; its Deny does nothing.
 - **Pairing QR**: `packages/approver/src/qr.ts`, a dependency-free encoder (byte mode,
   level M, versions 1-10), checked once with zbar for every version and mask; the daemon
   prints it under the pairing link when stderr is a terminal, `keyflap approver qr` on demand.

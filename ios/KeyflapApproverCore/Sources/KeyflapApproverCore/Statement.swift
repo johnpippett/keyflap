@@ -180,7 +180,7 @@ public enum StatementCheck {
     public static let maxGrantMs: Int64 = 24 * 60 * 60_000
 
     /// - Parameters:
-    ///   - now: the broker's clock as the app estimates it (ms).
+    ///   - now: current time on the approver device (ms).
     ///   - brokerOrigin: the approver origin this app paired with.
     public static func verify(
         _ s: ApprovalStatement,

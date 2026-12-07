@@ -18,7 +18,9 @@ targets:
   KeyflapApprover:
     type: application
     platform: iOS
-    scheme: {}
+    scheme:
+      testTargets:
+        - KeyflapApproverTests
     sources:
       - path: ../AppHost
         excludes:
@@ -58,3 +60,14 @@ targets:
           - "$(inherited)"
           - "/usr/lib/swift"
           - "@executable_path/Frameworks"
+  KeyflapApproverTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../Tests
+    dependencies:
+      - target: KeyflapApprover
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.KeyflapApproverTests
