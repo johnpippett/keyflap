@@ -3,7 +3,7 @@
 # the installers check the same values. Plain variables, not an associative array: macOS
 # ships bash 3.2, which has none.
 # Bump NODE_* together (sha256 from https://nodejs.org/dist/vX/SHASUMS256.txt), and
-# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.1 / 1255);
+# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.2 / 1255);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
 # shellcheck shell=bash disable=SC2034
 NODE_VERSION=26.14.0
@@ -12,7 +12,7 @@ NODE_SHA256_linux_arm64=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833
 NODE_SHA256_darwin_arm64=57b68150e469154b550b3c7cc37311c53daeeb8517641d601e40c53e4c8ce26a
 CHROMIUM_REVISION=1255
 # The Chrome for Testing build put inside Playwright's revision directories: 159.0.8154.33
-# updates the 159.0.8154 branch ahead of Playwright 1.65.1's bundled 159.0.8154.6. Independent
+# updates the 159.0.8154 branch ahead of Playwright 1.65.2's bundled 159.0.8154.6. Independent
 # of CHROMIUM_REVISION, and it is the security patch level to bump.
 CHROME_FOR_TESTING_VERSION=159.0.8154.33
 CFT_SHA256_linux64_full=892ea184f6738de789b1e3fc18f66ac8d7a1f55b473f688cb27fe0b1b55f409e

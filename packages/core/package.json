@@ -16,7 +16,7 @@
     "@aab/mcp": "workspace:*",
     "@aab/shim": "workspace:*",
     "@aab/signer": "workspace:*",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "tldts": "7.6.4"
   },
   "devDependencies": {
