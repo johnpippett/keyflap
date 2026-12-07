@@ -251,6 +251,7 @@ describe('invariant 7: the agent has no raw CDP access, only the eight mediated 
           'label',
           'name',
           'placeholder',
+          'ref',
           'role',
           'submit',
           'target',

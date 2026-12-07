@@ -219,18 +219,6 @@ export class HandoffManager {
     this.surface?.attachHandoffs(this.port());
   }
 
-  private pageSite(page: Page): string | null {
-    if (page.isClosed()) return null;
-    const o = this.originOf(page);
-    return o.ok ? siteOf(o.host) : null;
-  }
-
-  private urlSite(page: Page): string | null {
-    if (page.isClosed()) return null;
-    const o = checkOriginUrl(page.url());
-    return o.ok ? siteOf(o.host) : null;
-  }
-
   isOpen(agentId: string): boolean {
     for (const h of this.open.values()) if (h.agentId === agentId) return true;
     return false;
@@ -320,6 +308,14 @@ export class HandoffManager {
     return result;
   }
 
+  private isDenied(agentId: string, at: { origin: string; host: string }): boolean {
+    try {
+      return this.opts.policy.resolve(agentId, at).mode === 'deny';
+    } catch {
+      return true;
+    }
+  }
+
   private async openFor(session: HandoffSession): Promise<Handoff | HandoffResult> {
     const agentId = session.agent.id;
     const unsupported = (reason: 'not_available' | 'not_eligible' | 'no_human_check') =>
@@ -333,44 +329,49 @@ export class HandoffManager {
     if (!page || !o?.ok) {
       return this.deny(agentId, null, 'not_eligible', unsupported('not_eligible'));
     }
-    const at = { origin: o.origin, host: o.host };
-    let mode: string;
-    try {
-      mode = this.opts.policy.resolve(agentId, at).mode;
-    } catch {
-      mode = 'deny';
+    if (this.isDenied(agentId, { origin: o.origin, host: o.host })) {
+      return this.deny(agentId, o.origin, 'policy_deny', denied);
     }
-    if (mode === 'deny') return this.deny(agentId, o.origin, 'policy_deny', denied);
     await page.waitForLoadState('load', { timeout: 2_000 }).catch(() => {});
     const check = await session.humanCheck(page).catch(() => null);
     if (!check)
       return this.deny(agentId, o.origin, 'no_human_check', unsupported('no_human_check'));
-    if (this.pageSite(page) !== siteOf(o.host)) {
-      return this.deny(agentId, o.origin, 'not_eligible', unsupported('not_eligible'));
+    const cur = page.isClosed() ? null : this.originOf(page);
+    if (!cur?.ok || siteOf(cur.host) !== siteOf(o.host)) {
+      return this.deny(
+        agentId,
+        cur?.ok ? cur.origin : o.origin,
+        'not_eligible',
+        unsupported('not_eligible'),
+      );
+    }
+    const at = { origin: cur.origin, host: cur.host };
+    if (this.isDenied(agentId, at)) {
+      return this.deny(agentId, cur.origin, 'policy_deny', denied);
     }
     const intent = this.opts.intents.latestLive(agentId);
-    if (!intent) return this.deny(agentId, o.origin, 'no_live_intent', denied);
+    if (!intent) return this.deny(agentId, cur.origin, 'no_live_intent', denied);
     let pending = true;
     try {
       pending = this.opts.approvalPending(agentId);
     } catch {
       pending = true;
     }
-    if (pending) return this.deny(agentId, o.origin, 'approval_pending', denied);
+    if (pending) return this.deny(agentId, cur.origin, 'approval_pending', denied);
     const now = this.now();
     if (this.open.size >= this.limits.maxOpen) {
-      return this.deny(agentId, o.origin, 'too_many_open', denied);
+      return this.deny(agentId, cur.origin, 'too_many_open', denied);
     }
     const recent = (this.pushes.get(agentId) ?? []).filter(
       (t) => now - t < this.limits.pushWindowMs,
     );
     this.pushes.set(agentId, recent);
     if (recent.length >= this.limits.pushesPerAgent) {
-      return this.deny(agentId, o.origin, 'rate_limited', denied);
+      return this.deny(agentId, cur.origin, 'rate_limited', denied);
     }
     const cool = this.cooldown.get(agentId);
     if (cool !== undefined && now - cool < this.limits.cooldownMs) {
-      return this.deny(agentId, o.origin, 'cooldown', denied);
+      return this.deny(agentId, cur.origin, 'cooldown', denied);
     }
     let available = false;
     try {
@@ -379,7 +380,7 @@ export class HandoffManager {
       available = false;
     }
     if (!available)
-      return this.deny(agentId, o.origin, 'not_available', unsupported('not_available'));
+      return this.deny(agentId, cur.origin, 'not_available', unsupported('not_available'));
 
     let signIn: { ok: true; offer: unknown } | { ok: false; reason: string } = {
       ok: false,
@@ -392,7 +393,7 @@ export class HandoffManager {
         signIn = { ok: false, reason: 'internal_error' };
       }
     }
-    const h = this.create(session, page, o, intent, now, signIn.ok);
+    const h = this.create(session, page, cur, intent, now, signIn.ok);
     recent.push(now);
     const logged = this.auditOrEnd(h, 'handoff.requested', {
       handoffId: h.id,
@@ -498,7 +499,18 @@ export class HandoffManager {
     h.timer.unref?.();
     const onClose = () => this.end(h, 'page_closed');
     const onNav = (f: Frame) => {
-      if (f === page.mainFrame() && this.urlSite(page) !== site) this.end(h, 'left_site');
+      if (f !== page.mainFrame()) return;
+      const u = page.isClosed() ? null : checkOriginUrl(page.url());
+      if (
+        !u?.ok ||
+        siteOf(u.host) !== site ||
+        this.isDenied(h.agentId, { origin: u.origin, host: u.host })
+      ) {
+        this.end(h, 'left_site');
+        return;
+      }
+      h.origin = u.origin;
+      h.host = u.host;
     };
     page.on('close', onClose);
     page.on('framenavigated', onNav);
@@ -582,17 +594,46 @@ export class HandoffManager {
     for (const h of [...this.open.values()]) this.end(h, 'closed');
   }
 
+  private syncOriginOrEnd(h: Handoff): boolean {
+    const u = h.page.isClosed() ? null : checkOriginUrl(h.page.url());
+    if (!u?.ok || siteOf(u.host) !== h.site) {
+      this.end(h, h.page.isClosed() ? 'page_closed' : 'left_site');
+      return false;
+    }
+    if (this.isDenied(h.agentId, { origin: u.origin, host: u.host })) {
+      this.end(h, 'left_site');
+      return false;
+    }
+    h.origin = u.origin;
+    h.host = u.host;
+    return true;
+  }
+
+  private pageAllowed(h: Handoff): 'ok' | 'ended' | 'failed' {
+    if (h.state.kind === 'ended') return 'ended';
+    if (h.page.isClosed()) return 'failed';
+    const o = this.originOf(h.page);
+    if (!o.ok || siteOf(o.host) !== h.site) return 'failed';
+    if (this.isDenied(h.agentId, { origin: o.origin, host: o.host })) {
+      this.end(h, 'left_site');
+      return 'ended';
+    }
+    h.origin = o.origin;
+    h.host = o.host;
+    return 'ok';
+  }
+
   private controlled(id: string, deviceId: string): Handoff | HandoffInputResult {
     const h = this.open.get(id);
     if (!h || h.state.kind === 'ended') return { ok: false, reason: 'not_open' };
     if (h.state.kind !== 'controlled' || h.state.deviceId !== deviceId) {
       return { ok: false, reason: 'not_controller' };
     }
-    if (this.urlSite(h.page) !== h.site) {
-      this.end(h, h.page.isClosed() ? 'page_closed' : 'left_site');
-      return { ok: false, reason: 'not_open' };
+    if (!this.syncOriginOrEnd(h)) return { ok: false, reason: 'not_open' };
+    const allowed = this.pageAllowed(h);
+    if (allowed !== 'ok') {
+      return { ok: false, reason: allowed === 'ended' ? 'not_open' : 'failed' };
     }
-    if (this.pageSite(h.page) !== h.site) return { ok: false, reason: 'failed' };
     return h;
   }
 
@@ -631,6 +672,7 @@ export class HandoffManager {
       case 'awaiting_approval':
         return 'approval_only';
       case 'waiting_for_phone':
+        if (!this.syncOriginOrEnd(h)) return 'not_found';
         h.state = nextHandoffState(h.state, { kind: 'start', deviceId });
         if (!this.auditOrEnd(h, 'handoff.started', { handoffId: h.id, deviceId })) {
           return 'not_found';
@@ -653,7 +695,7 @@ export class HandoffManager {
         .screenshot({ type: 'jpeg', quality: 60, scale: 'css', timeout: SCREENSHOT_TIMEOUT_MS })
         .then(
           (img) => {
-            if (h.state.kind === 'ended' || this.pageSite(h.page) !== h.site) return null;
+            if (this.pageAllowed(h) !== 'ok') return null;
             h.frame = { at: this.now(), img };
             return img;
           },
@@ -691,7 +733,7 @@ export class HandoffManager {
       })
       .then(
         (img) => {
-          if (h.state.kind === 'ended' || this.pageSite(h.page) !== h.site) return null;
+          if (this.pageAllowed(h) !== 'ok') return null;
           h.detail = { at: this.now(), key, img };
           return img;
         },

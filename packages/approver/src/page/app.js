@@ -146,8 +146,6 @@ async function pair(code) {
 
 const cards = new Map();
 let vapidPublicKey = null;
-let clockOffset = 0;
-const brokerNow = () => Date.now() + clockOffset;
 
 const COMMIT_FRACTION = 0.35;
 const MAX_TILT_DEGREES = 10;
@@ -350,7 +348,7 @@ function renderCard(r) {
         keepSignedIn,
         descriptor: c.descriptor,
         origin: location.origin,
-        now: brokerNow(),
+        now: Date.now(),
       });
       const challenge = await AabCheck.approvalChallenge(c.statement);
       const cred = await navigator.credentials.get({
@@ -448,7 +446,6 @@ async function refresh() {
     return true;
   }
   vapidPublicKey = data.vapidPublicKey;
-  if (Number.isSafeInteger(data.now)) clockOffset = data.now - Date.now();
   $('#push').hidden = !('PushManager' in window) || data.push;
   if (data.push) syncPush();
   renderHandoffs(Array.isArray(data.handoffs) ? data.handoffs : []);

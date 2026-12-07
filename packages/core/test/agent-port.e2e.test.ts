@@ -113,6 +113,100 @@ describe('agent browser port', () => {
       await expect(port.type({ label: 'Password' }, 'correct horse')).rejects.toThrow(/auth_login/);
       expect(await h.page.inputValue('#password')).toBe('');
     });
+    it('blocks CSS attribute/text matchers, targets opaque snapshot refs, serializes calls, and refuses DOM secret probes', async () => {
+      await port.open(`http://rp.localhost:${rpPort}/secrets`);
+      await expect(port.type({ css: '[value^="h"]' }, 'x')).rejects.toThrow(
+        /attribute value matchers/,
+      );
+      await expect(port.click({ css: 'p:has-text("visible")' })).rejects.toThrow(
+        /text-matching pseudo-classes/,
+      );
+      await expect(port.click({ ref: 'r_nonexistent' })).rejects.toThrow(
+        /unknown or expired snapshot ref/,
+      );
+
+      const snap = await port.snapshot();
+      const nameMatch = /textbox "Display name" \[ref=(r_[a-f0-9]+)\]/.exec(snap.snapshot);
+      const pwMatch = /textbox "Password" \[ref=(r_[a-f0-9]+)\]/.exec(snap.snapshot);
+      expect(nameMatch?.[1]).toBeTruthy();
+      expect(pwMatch?.[1]).toBeTruthy();
+      await port.type({ ref: nameMatch?.[1] as string }, 'via-ref');
+      expect(await h.page.inputValue('#name')).toBe('via-ref');
+      await expect(port.type({ ref: pwMatch?.[1] as string }, 'x')).rejects.toThrow(/auth_login/);
+
+      const t0 = Date.now();
+      const [hitProbe, missProbe] = await Promise.all([
+        port
+          .type({ text: 'Display name' }, 'x')
+          .then(() => 'ok')
+          .catch((e) => (e instanceof Error ? e.message : String(e))),
+        port
+          .type({ text: 'No such text anywhere' }, 'x')
+          .then(() => 'ok')
+          .catch((e) => (e instanceof Error ? e.message : String(e))),
+      ]);
+      expect(hitProbe).toMatch(/not an editable text field/);
+      expect(missProbe).toMatch(/no matching element/);
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1400);
+
+      await h.context.route(/\/echo-secret$/, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<input type="password" value="hunter2-prefilled"><p id="echo">You typed: hunter2-prefilled</p>',
+        }),
+      );
+      await port.open(`http://rp.localhost:${rpPort}/echo-secret`);
+      await expect(port.click({ ref: nameMatch?.[1] as string })).rejects.toThrow(
+        /unknown or expired snapshot ref/,
+      );
+      const tHit0 = Date.now();
+      const secretHitErr = await port
+        .type({ text: 'You typed: h' }, 'x')
+        .catch((e) => (e instanceof Error ? e.message : String(e)));
+      const hitMs = Date.now() - tHit0;
+      const secretMissErr = await port
+        .type({ text: 'You typed: z' }, 'x')
+        .catch((e) => (e instanceof Error ? e.message : String(e)));
+      expect(secretHitErr).toBe(secretMissErr);
+      expect(secretHitErr).toMatch(/no matching element/);
+      expect(hitMs).toBeGreaterThanOrEqual(1400);
+      await expect(port.click({ text: 'You typed: h' })).rejects.toThrow(/no matching element/);
+
+      await h.context.route(/\/echo-attr-oracle$/, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body:
+            '<input type="password" value="hunter2-prefilled">' +
+            '<input type="button" value="Btn: hunter2-prefilled">' +
+            '<span id="lbl-sec" hidden>Lbl: hunter2-prefilled</span>' +
+            '<button aria-labelledby="lbl-sec">go</button>',
+        }),
+      );
+      await port.open(`http://rp.localhost:${rpPort}/echo-attr-oracle`);
+      await expect(port.click({ role: 'button', name: 'Btn: h' })).rejects.toThrow(
+        /no matching element/,
+      );
+      await expect(port.type({ text: 'Btn: h' }, 'x')).rejects.toThrow(/no matching element/);
+      await expect(port.click({ role: 'button', name: 'Lbl: h' })).rejects.toThrow(
+        /no matching element/,
+      );
+
+      await h.context.route(/\/many-passwords$/, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `${Array.from({ length: 55 }, (_, i) => `<input type="password" value="pw-${i}">`).join('')}<label>Note <input id="note" value="ok"></label><button>Go</button>`,
+        }),
+      );
+      await port.open(`http://rp.localhost:${rpPort}/many-passwords`);
+      await expect(port.click({ role: 'button', name: 'Go' })).rejects.toThrow(
+        /no matching element/,
+      );
+      const manySnap = await port.snapshot();
+      const noteRef = /textbox "Note" \[ref=(r_[a-f0-9]+)\]/.exec(manySnap.snapshot);
+      expect(noteRef?.[1]).toBeTruthy();
+      await port.type({ ref: noteRef?.[1] as string }, 'via-ref-many');
+      expect(await h.page.inputValue('#note')).toBe('via-ref-many');
+    });
   });
 
   describe('browser_snapshot', () => {

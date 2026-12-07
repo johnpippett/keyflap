@@ -151,4 +151,52 @@ describe('invariant 5: the phone signs only what its card shows, whatever the co
     expect(await handoff).toEqual({ status: 'cancelled' });
     await h.phone.unroute('**/api/handoff/challenge');
   });
+
+  it('unbounded /api/state clockOffset cannot bank a post-dated approval statement', async () => {
+    const shiftMs = 24 * 60 * 60_000;
+    await h.phone.route('**/api/state', async (route) => {
+      const res = await fetchRoute(route);
+      const body = res.body as Record<string, unknown>;
+      await route.fulfill({
+        status: res.status,
+        headers: res.headers,
+        json: { ...body, now: Date.now() + shiftMs },
+      });
+    });
+    await h.phone.route('**/api/challenge', async (route) => {
+      const res = await fetchRoute(route);
+      const body = res.body as { statement: ApprovalStatement };
+      const postDated: ApprovalStatement = {
+        ...body.statement,
+        issuedAt: body.statement.issuedAt + shiftMs,
+        expiresAt: body.statement.expiresAt + shiftMs,
+      };
+      await route.fulfill({
+        status: res.status,
+        headers: res.headers,
+        json: { ...body, statement: postDated, challenge: approvalChallenge(postDated) },
+      });
+    });
+
+    await h.intent('sign me in to the test site');
+    await h.mcp.ok('browser_open', { url: `${h.rp.url}password/login` });
+    const login = h.mcp.ok<{ status: string }>('auth_login');
+
+    await h.phonePage.goto(`${h.approver.origin}/`);
+    const card = h.phonePage.locator('#requests .card').first();
+    await card.waitFor({ timeout: 15_000 });
+    await card.locator('.approve').click();
+    await expect
+      .poll(() => card.locator('.error').textContent(), { timeout: 10_000 })
+      .toContain('expired');
+
+    expect(await login).toEqual({ status: 'denied' });
+    expect(await gets()).toBe(0);
+    expect(h.recording.decisions.at(-1)).toMatchObject({
+      approved: false,
+      reason: 'user_denied',
+    });
+    await h.phone.unroute('**/api/challenge');
+    await h.phone.unroute('**/api/state');
+  });
 });

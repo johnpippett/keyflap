@@ -138,4 +138,124 @@ describe('invariant 6 (P3b): a single-use grant is spent before the use is fully
     expect(sign(passkeyGrant()).ok).toBe(true);
     expect(release(fillGrant())).toEqual({ ok: true, result: { value: PASSWORD } });
   });
+
+  it('zero-ms expiresAt cannot evict replay protection or reuse a single-use webauthn.get grant', () => {
+    const grantId = passkeyGrant();
+    const cd = clientData('webauthn.get', ORIGIN);
+    const sameReqId = randomUUID();
+    const first = call({
+      op: 'sign',
+      credentialId,
+      authenticatorData: authData(DOMAIN, 0x01),
+      clientDataJSON: cd,
+      approval: {
+        statement: statement({
+          requestId: sameReqId,
+          kind: 'webauthn.get',
+          verifiedOrigin: ORIGIN,
+          rpId: DOMAIN,
+          credentialId,
+          clientDataJSON: cd,
+          issuedAt: now,
+          expiresAt: now,
+        }),
+        grantId,
+        agentId: AGENT,
+      } satisfies GrantedApproval,
+    });
+    expect(first.ok).toBe(true);
+
+    now += 1;
+    expect(release(fillGrant())).toEqual({ ok: true, result: { value: PASSWORD } });
+
+    const replay = call({
+      op: 'sign',
+      credentialId,
+      authenticatorData: authData(DOMAIN, 0x01),
+      clientDataJSON: cd,
+      approval: {
+        statement: statement({
+          requestId: sameReqId,
+          kind: 'webauthn.get',
+          verifiedOrigin: ORIGIN,
+          rpId: DOMAIN,
+          credentialId,
+          clientDataJSON: cd,
+          issuedAt: now,
+          expiresAt: now,
+        }),
+        grantId,
+        agentId: AGENT,
+      } satisfies GrantedApproval,
+    });
+    expect(replay).toEqual({ ok: false, error: 'grant_used' });
+  });
+
+  it('zero-ms expiresAt and alternating fields cannot reuse a single-use fill grant or bypass burn-on-error', () => {
+    const itemWithTotp = call({
+      op: 'store_item',
+      domain: DOMAIN,
+      password: PASSWORD,
+      totp: { secret: 'JBSWY3DPEHPK3PXP' },
+    });
+    if (!itemWithTotp.ok) throw new Error(itemWithTotp.error);
+    const totpItemId = itemWithTotp.result.itemId as string;
+
+    const grantId = grant({
+      kind: 'fill',
+      credentialId: totpItemId,
+      clientDataHash: sha256B64url(fillScope(['password', 'totp'])),
+    });
+    const fixedReqId = randomUUID();
+    const makeApproval = (at: number): GrantedApproval => ({
+      statement: {
+        ...statement({ clientDataJSON: '' }),
+        requestId: fixedReqId,
+        kind: 'fill',
+        verifiedOrigin: ORIGIN,
+        rpId: DOMAIN,
+        credentialId: totpItemId,
+        clientDataHash: sha256B64url(fillScope(['password', 'totp'])),
+        issuedAt: at,
+        expiresAt: at,
+      },
+      grantId,
+      agentId: AGENT,
+    });
+
+    expect(
+      call({
+        op: 'release_secret',
+        itemId: totpItemId,
+        field: 'password',
+        approval: makeApproval(now),
+      }),
+    ).toEqual({ ok: true, result: { value: PASSWORD } });
+
+    now += 1;
+    expect(
+      call({ op: 'release_secret', itemId: totpItemId, field: 'totp', approval: makeApproval(now) })
+        .ok,
+    ).toBe(true);
+
+    now += 1;
+    const reuse = call({
+      op: 'release_secret',
+      itemId: totpItemId,
+      field: 'password',
+      approval: makeApproval(now),
+    });
+    expect(reuse.ok).toBe(false);
+
+    const errGrantId = fillGrant();
+    const sameErrReqId = randomUUID();
+    expect(release(errGrantId, { requestId: sameErrReqId, intentHash: '' })).toEqual({
+      ok: false,
+      error: 'approval_missing_intent',
+    });
+    expect(release(errGrantId, { requestId: sameErrReqId })).toEqual({
+      ok: false,
+      error: 'grant_used',
+    });
+  });
 });

@@ -15,13 +15,21 @@ const locatorSchema = z.union([
   z.strictObject({ label: z.string().min(1).max(MEDIUM), exact }),
   z.strictObject({ placeholder: z.string().min(1).max(MEDIUM), exact }),
   z.strictObject({ css: z.string().min(1).max(MEDIUM) }),
+  z.strictObject({
+    ref: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/),
+  }),
 ]);
 
 const timeoutMs = z.number().int().min(1_000).max(120_000).optional();
 
 const LOCATOR_HELP =
-  'Pick the element with exactly one of: {"role": "button", "name": "Sign in"} (ARIA role plus accessible name, preferred), ' +
-  '{"text": "..."}, {"label": "..."} (form field by its label), {"placeholder": "..."}, or {"css": "..."} (plain CSS selector). ' +
+  'Pick the element with {"ref": "..."} from the latest browser_snapshot (preferred), or with ' +
+  '{"role": "button", "name": "Sign in"}, {"text": "..."}, {"label": "..."}, {"placeholder": "..."}, ' +
+  'or {"css": "..."} (plain CSS selector without attribute value matchers). ' +
   'Add "exact": true for exact (case-sensitive, whole-string) matching instead of substring matching.';
 
 const OUTCOME_HELP =

@@ -84,7 +84,8 @@ interface GrantBase {
   until: number;
 }
 
-type Grant = GrantBase & ({ use: 'window' } | { use: 'single'; spentBy: string | null });
+type Grant = GrantBase &
+  ({ use: 'window' } | { use: 'single'; spentBy: string | null; spentFields: Set<FillField> });
 
 type Check = Extract<ApprovalCheck, { ok: true }> | { ok: true; method: 'grant'; grant: Grant };
 
@@ -114,6 +115,7 @@ export class SignerHandler {
   private readonly log: (event: string, fields: Record<string, unknown>) => void;
   private readonly usedApprovals = new Map<string, number>();
   private readonly grants = new Map<string, Grant>();
+  private readonly spentSingleGrants = new Map<string, number>();
   private readonly acceptedFillAssertions = new Map<
     string,
     { digest: string; expiresAt: number }
@@ -339,7 +341,7 @@ export class SignerHandler {
     if (!item) throw new SignerError('unknown_item');
     const approval = req.approval;
     const now = this.now();
-    const sig = this.verify(approval, now);
+    const sig = this.verify(approval, now, { field });
     const s = approval.statement;
     if (s.kind !== 'fill') throw new SignerError('approval_kind_mismatch');
     if (s.credentialId !== itemId) throw new SignerError('approval_credential_mismatch');
@@ -359,7 +361,10 @@ export class SignerHandler {
     if (this.usedApprovals.has(key) || this.usedApprovals.has(s.requestId)) {
       throw new SignerError('approval_replayed');
     }
-    this.consumeKey(key, s.expiresAt);
+    this.consumeKey(
+      key,
+      sig.method === 'grant' ? Math.max(s.expiresAt, sig.grant.until) : s.expiresAt,
+    );
     this.recordSignCount(sig);
     this.rememberFillAssertion(approval, sig);
     this.recordGrant(s, sig, scope);
@@ -406,7 +411,7 @@ export class SignerHandler {
     const field = req.field;
     if (!FILL_FIELDS.includes(field)) throw new SignerError('bad_field');
     const approval = req.approval;
-    const sig = this.verify(approval, this.now());
+    const sig = this.verify(approval, this.now(), { field });
     const s = approval.statement;
     if (s.kind !== 'fill') throw new SignerError('approval_kind_mismatch');
     if (s.credentialId !== itemId) throw new SignerError('approval_credential_mismatch');
@@ -425,7 +430,10 @@ export class SignerHandler {
     if (this.usedApprovals.has(key) || this.usedApprovals.has(s.requestId)) {
       throw new SignerError('approval_replayed');
     }
-    this.consumeKey(key, s.expiresAt);
+    this.consumeKey(
+      key,
+      sig.method === 'grant' ? Math.max(s.expiresAt, sig.grant.until) : s.expiresAt,
+    );
     this.recordSignCount(sig);
     this.rememberFillAssertion(approval, sig);
 
@@ -515,9 +523,13 @@ export class SignerHandler {
     return sig;
   }
 
-  private verify(approval: SignerAuthorization, now: number, o: { handoff?: boolean } = {}): Check {
+  private verify(
+    approval: SignerAuthorization,
+    now: number,
+    o: { handoff?: boolean; field?: FillField } = {},
+  ): Check {
     this.requireAddressOk();
-    if (isGrantedApproval(approval)) return this.verifyGrantUse(approval, now);
+    if (isGrantedApproval(approval)) return this.verifyGrantUse(approval, now, o.field);
     if (
       o.handoff !== true &&
       approval &&
@@ -549,7 +561,14 @@ export class SignerHandler {
     return sig;
   }
 
-  private verifyGrantUse(a: GrantedApproval, now: number): Check {
+  private markSingleGrantSpent(grantId: string, until: number, now: number): void {
+    for (const [id, exp] of this.spentSingleGrants) {
+      if (exp < now) this.spentSingleGrants.delete(id);
+    }
+    this.spentSingleGrants.set(grantId, until);
+  }
+
+  private verifyGrantUse(a: GrantedApproval, now: number, field?: FillField): Check {
     const s = a.statement;
     if (
       a.approverKeyId !== undefined ||
@@ -568,7 +587,24 @@ export class SignerHandler {
       throw new SignerError('bad_statement');
     }
     const g = this.grants.get(a.grantId);
-    if (!g) throw new SignerError('unknown_grant');
+    if (!g) {
+      const spentUntil = this.spentSingleGrants.get(a.grantId);
+      if (spentUntil !== undefined) {
+        if (now > spentUntil) {
+          this.spentSingleGrants.delete(a.grantId);
+          throw new SignerError('grant_expired');
+        }
+        if (
+          field !== undefined &&
+          typeof s.requestId === 'string' &&
+          this.usedApprovals.has(`${s.requestId}\nfill:${field}`)
+        ) {
+          throw new SignerError('approval_replayed');
+        }
+        throw new SignerError('grant_used');
+      }
+      throw new SignerError('unknown_grant');
+    }
     if (now > g.until) {
       this.grants.delete(g.grantId);
       throw new SignerError('grant_expired');
@@ -602,10 +638,26 @@ export class SignerHandler {
       if (typeof s.requestId !== 'string' || s.requestId.length === 0) {
         throw new SignerError('bad_statement');
       }
-      if (g.spentBy !== null && g.spentBy !== s.requestId) throw new SignerError('grant_used');
-      if (g.spentBy === null) {
-        g.spentBy = s.requestId;
+      if (g.kind === 'webauthn.get') {
+        this.grants.delete(g.grantId);
+        this.markSingleGrantSpent(g.grantId, g.until, now);
         this.log('grant_spent', { grantId: g.grantId, requestId: s.requestId });
+      } else {
+        if (field === undefined) throw new SignerError('bad_field');
+        if (g.spentBy !== null && g.spentBy !== s.requestId) throw new SignerError('grant_used');
+        if (g.spentFields.has(field)) {
+          if (this.usedApprovals.has(`${s.requestId}\nfill:${field}`)) {
+            throw new SignerError('approval_replayed');
+          }
+          throw new SignerError('grant_used');
+        }
+        if (g.spentBy === null) g.spentBy = s.requestId;
+        g.spentFields.add(field);
+        if (g.scope.every((f) => g.spentFields.has(f))) {
+          this.grants.delete(g.grantId);
+          this.markSingleGrantSpent(g.grantId, g.until, now);
+        }
+        this.log('grant_spent', { grantId: g.grantId, requestId: s.requestId, field });
       }
     }
     return { ok: true, method: 'grant', grant: g };
@@ -730,7 +782,9 @@ export class SignerHandler {
     };
     this.grants.set(
       s.requestId,
-      single ? { ...base, use: 'single', spentBy: null } : { ...base, use: 'window' },
+      single
+        ? { ...base, use: 'single', spentBy: null, spentFields: new Set() }
+        : { ...base, use: 'window' },
     );
     this.log('grant_recorded', {
       grantId: s.requestId,
@@ -770,7 +824,12 @@ export class SignerHandler {
   }
 
   private consume(approval: SignerAuthorization, sig: Check): void {
-    this.consumeKey(approval.statement.requestId, approval.statement.expiresAt);
+    this.consumeKey(
+      approval.statement.requestId,
+      sig.method === 'grant'
+        ? Math.max(approval.statement.expiresAt, sig.grant.until)
+        : approval.statement.expiresAt,
+    );
     this.recordSignCount(sig);
   }
 

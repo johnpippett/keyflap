@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type {
   AgentBrowserPort,
   AuthOutcome,
@@ -13,7 +14,14 @@ import type { AgentIdentity, Broker } from './broker.ts';
 import { detectStep, FillDriver } from './fill.ts';
 import { type HandoffManager, handoffWaitMs } from './handoff.ts';
 import { registrableDomain, rpIdAllowedForHost, verifiedOriginOfPage } from './origin.ts';
-import { REDACTED, scrubDeep, scrubString, truncateScrubbed } from './scrub.ts';
+import {
+  MIN_SCRUBBED_LENGTH,
+  REDACTED,
+  scrubDeep,
+  scrubString,
+  secretForms,
+  truncateScrubbed,
+} from './scrub.ts';
 import type { AgentSession, AgentSessions } from './sessions.ts';
 
 export const DEFAULT_AUTH_TIMEOUT_MS = 30_000;
@@ -75,7 +83,7 @@ function str(v: unknown, field: string, max = MAX_LOCATOR_STRING): string {
   return v;
 }
 
-const LOCATOR_KINDS = ['role', 'text', 'label', 'placeholder', 'css'] as const;
+const LOCATOR_KINDS = ['role', 'text', 'label', 'placeholder', 'css', 'ref'] as const;
 type LocatorKind = (typeof LOCATOR_KINDS)[number];
 const LOCATOR_EXTRAS: Record<LocatorKind, readonly string[]> = {
   role: ['name', 'exact'],
@@ -83,14 +91,24 @@ const LOCATOR_EXTRAS: Record<LocatorKind, readonly string[]> = {
   label: ['exact'],
   placeholder: ['exact'],
   css: [],
+  ref: [],
 };
 
 const ENGINE_PREFIX = /^\s*[a-zA-Z0-9_+\-:*]+\s*=/;
+const CSS_ATTR_MATCHER = /\[[^\]]*[=~|^$*]/;
+const CSS_TEXT_PSEUDO = /:(?:has-text|text|text-is|text-matches|nth-match)\s*\(/i;
+const CSS_ESCAPED_PSEUDO = /:[a-zA-Z_-]*\\/;
 export function checkCss(css: string): string {
   if (css.includes('>>')) throw new ToolError('target.css must be plain CSS (no ">>" chains)');
   const t = css.trimStart();
   if (ENGINE_PREFIX.test(t) || t.startsWith('//') || t.startsWith('..') || /^["'`]/.test(t)) {
     throw new ToolError('target.css must be plain CSS (no selector-engine prefixes)');
+  }
+  if (CSS_ATTR_MATCHER.test(css)) {
+    throw new ToolError('target.css may not use attribute value matchers');
+  }
+  if (CSS_TEXT_PSEUDO.test(css) || CSS_ESCAPED_PSEUDO.test(css)) {
+    throw new ToolError('target.css must be plain CSS (no text-matching pseudo-classes)');
   }
   return css;
 }
@@ -98,7 +116,8 @@ export function checkCss(css: string): string {
 export type ParsedLocator =
   | { kind: 'role'; role: string; name?: string; exact?: boolean }
   | { kind: 'text' | 'label' | 'placeholder'; value: string; exact?: boolean }
-  | { kind: 'css'; css: string };
+  | { kind: 'css'; css: string }
+  | { kind: 'ref'; ref: string };
 
 export function parseLocator(target: unknown): ParsedLocator {
   if (!isPlainObject(target)) throw new ToolError('target must be an object');
@@ -128,12 +147,21 @@ export function parseLocator(target: unknown): ParsedLocator {
     }
     case 'css':
       return { kind, css: checkCss(str(target.css, 'css')) };
+    case 'ref': {
+      const ref = str(target.ref, 'ref', 64);
+      if (!/^[A-Za-z0-9_-]+$/.test(ref)) throw new ToolError('target.ref must be a snapshot ref');
+      return { kind, ref };
+    }
     default:
       return withExact({ kind, value: str(target[kind], kind) });
   }
 }
 
-function toPlaywright(page: Page, l: ParsedLocator): PwLocator {
+function toPlaywright(
+  page: Page,
+  l: ParsedLocator,
+  resolveRef: (page: Page, ref: string) => string,
+): PwLocator {
   const ex = 'exact' in l && l.exact !== undefined ? { exact: l.exact } : {};
   switch (l.kind) {
     case 'role':
@@ -149,6 +177,8 @@ function toPlaywright(page: Page, l: ParsedLocator): PwLocator {
       return page.getByPlaceholder(l.value, ex);
     case 'css':
       return page.locator(`css=${l.css}`);
+    case 'ref':
+      return page.getByRef(resolveRef(page, l.ref));
   }
 }
 
@@ -214,6 +244,78 @@ export function nodePrefix(line: string): string | null {
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const VALUE_ROLES = /^- (textbox|searchbox|spinbutton|combobox)\b/;
+const stripAiAttrs = (prefix: string) => prefix.replace(/ \[(?:active|ref=[^\]]+)\]/g, '');
+
+function stripIframeChildren(snapshot: string): string {
+  const lines = snapshot.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (/^\s*- iframe\b/.test(line)) {
+      out.push(line.endsWith(':') ? line.slice(0, -1) : line);
+      const ind = indentOf(line);
+      while (i + 1 < lines.length && indentOf(lines[i + 1] as string) > ind) i++;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'radio',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox',
+  'treeitem',
+]);
+
+function assignOpaqueRefs(snapshot: string): { snapshot: string; refs: Map<string, string> } {
+  const refs = new Map<string, string>();
+  const mapped = new Map<string, string>();
+  const lines = snapshot.split('\n').map((line) => {
+    const m = /^\s*- ([a-z]+)\b/.exec(line);
+    const role = m?.[1] ?? '';
+    if (!INTERACTIVE_ROLES.has(role)) {
+      return line.replace(/ \[ref=(?:e\d+|f\d+e\d+)\]/g, '');
+    }
+    return line.replace(/\[ref=(e\d+|f\d+e\d+)\]/g, (_full, pwRef: string) => {
+      let opaque = mapped.get(pwRef);
+      if (!opaque) {
+        opaque = `r_${randomBytes(4).toString('hex')}`;
+        mapped.set(pwRef, opaque);
+        refs.set(opaque, pwRef);
+      }
+      return `[ref=${opaque}]`;
+    });
+  });
+  return { snapshot: lines.join('\n'), refs };
+}
+
+function stripSecretsForMatch(text: string, secrets: readonly string[]): string {
+  let out = text;
+  const forms = new Set<string>();
+  for (const s of secrets) {
+    if (s.length < MIN_SCRUBBED_LENGTH) continue;
+    for (const f of secretForms(s)) forms.add(f);
+  }
+  const sorted = [...forms].sort((a, b) => b.length - a.length);
+  for (const f of sorted) {
+    if (out.includes(f)) out = out.split(f).join('\u0000');
+  }
+  return out;
+}
 
 export function redactSnapshot(
   snapshot: string,
@@ -225,9 +327,11 @@ export function redactSnapshot(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
     const prefix = nodePrefix(line);
+    const cleanPrefix = prefix !== null ? stripAiAttrs(prefix) : null;
     const hit =
       prefix !== null &&
-      (sensitive.prefixes.has(prefix) || (allValues && VALUE_ROLES.test(prefix)));
+      cleanPrefix !== null &&
+      (sensitive.prefixes.has(cleanPrefix) || (allValues && VALUE_ROLES.test(cleanPrefix)));
     if (!hit || prefix === null) {
       out.push(line);
       continue;
@@ -250,26 +354,51 @@ export function redactSnapshot(
 
 async function sensitiveFields(
   page: Page,
-): Promise<{ prefixes: Set<string>; values: string[] } | null> {
+  withPrefixes = true,
+): Promise<{ prefixes: Set<string>; values: string[]; signatures: string[] } | null> {
   const loc = page.locator(`css=${SENSITIVE_FIELDS_CSS}`);
   const n = await loc.count();
   if (n > MAX_SENSITIVE_FIELDS) return null;
   const prefixes = new Set<string>();
   const values: string[] = [];
+  const signatures: string[] = [];
   for (let i = 0; i < n; i++) {
     const el = loc.nth(i);
     const value = await el.inputValue({ timeout: 1000 }).catch(() => '');
     if (value) values.push(value);
-    const snap = await el.ariaSnapshot({ timeout: 1000 }).catch(() => '');
-    for (const line of snap.split('\n')) {
-      const p = nodePrefix(line);
-      if (p !== null) {
-        prefixes.add(p);
-        break;
+    const sig = await el
+      .evaluate((node) => {
+        const labels =
+          'labels' in node && node.labels
+            ? Array.from(node.labels as NodeListOf<HTMLLabelElement>)
+                .map((l) => l.textContent ?? '')
+                .join('\u0000')
+            : '';
+        return [
+          node.tagName,
+          node.getAttribute('type') ?? '',
+          node.getAttribute('autocomplete') ?? '',
+          node.getAttribute('aria-label') ?? '',
+          node.getAttribute('aria-labelledby') ?? '',
+          node.getAttribute('placeholder') ?? '',
+          labels,
+        ].join('\u0001');
+      })
+      .catch(() => null);
+    if (sig === null) return null;
+    signatures.push(sig);
+    if (withPrefixes) {
+      const snap = await el.ariaSnapshot({ timeout: 1000 }).catch(() => '');
+      for (const line of snap.split('\n')) {
+        const p = nodePrefix(line);
+        if (p !== null) {
+          prefixes.add(p);
+          break;
+        }
       }
     }
   }
-  return { prefixes, values };
+  return { prefixes, values, signatures };
 }
 
 export class AgentPort implements AgentBrowserPort {
@@ -284,10 +413,12 @@ export class AgentPort implements AgentBrowserPort {
   private readonly inflight = new Map<number, Promise<void>>();
   private gate: Promise<void> | null = null;
   private exclusiveTurn: Promise<void> = Promise.resolve();
+  private browserTurn: Promise<void> = Promise.resolve();
   private inflightChanged: () => void = () => {};
   private readonly exclusiveWaitMs: number;
   private readonly refreshCredentials: (() => Promise<void>) | undefined;
   private readonly handoffs: HandoffManager | null;
+  private readonly snapshotRefs = new WeakMap<Page, { url: string; refs: Map<string, string> }>();
 
   constructor(opts: AgentPortOptions) {
     this.agent = opts.agent;
@@ -400,129 +531,307 @@ export class AgentPort implements AgentBrowserPort {
     await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
   }
 
-  open(url: string): Promise<PageInfo> {
-    return this.call('browser_open', async (s) => {
-      if (typeof url !== 'string' || url.length === 0 || url.length > MAX_URL) {
-        throw new ToolError('url must be a non-empty string');
-      }
-      let parsed: URL;
-      try {
-        parsed = new URL(url);
-      } catch {
-        throw new ToolError('url is not a valid absolute URL');
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new ToolError('only http and https URLs can be opened');
-      }
-      const page = s.currentPage() ?? (await s.newPage());
-      const go = () =>
-        page.goto(parsed.href, {
-          waitUntil: 'domcontentloaded',
-          timeout: this.navigationTimeoutMs,
-        });
-      try {
-        try {
-          await go();
-        } catch (err) {
-          if (!/interrupted by another navigation/.test(err instanceof Error ? err.message : '')) {
-            throw err;
-          }
-          const landed = await page
-            .waitForURL(parsed.href, { waitUntil: 'domcontentloaded', timeout: 5_000 })
-            .then(
-              () => true,
-              () => false,
-            );
-          if (!landed) await go();
-        }
-      } catch (err) {
-        await page.waitForLoadState('load', { timeout: 2_000 }).catch(() => {});
-        if (err instanceof errors.TimeoutError) throw new ToolError('navigation timed out');
-        const code = /net::ERR_[A-Z_]+/.exec(err instanceof Error ? err.message : '');
-        throw new ToolError(`navigation failed${code ? `: ${code[0]}` : ''}`);
-      }
-      return this.info(s);
+  private async serializeBrowser<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = this.browserTurn;
+    let release!: () => void;
+    this.browserTurn = new Promise<void>((r) => {
+      release = r;
     });
+    try {
+      await prev;
+      if (!this.isActive()) throw new ToolError('this agent has been revoked');
+      if (this.handoffs?.isOpen(this.agent.id)) throw new ToolError(HANDOFF_IN_PROGRESS);
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  private resolveRef(page: Page, ref: string): string {
+    const entry = this.snapshotRefs.get(page);
+    const pwRef = entry && entry.url === page.url() ? entry.refs.get(ref) : undefined;
+    if (!pwRef)
+      throw new ToolError('unknown or expired snapshot ref; take a fresh browser_snapshot');
+    return pwRef;
+  }
+
+  private async failAsTimeoutAt(deadline: number): Promise<never> {
+    const left = deadline - Date.now();
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+    throw new ToolError(
+      `no matching element was found, or it never became actionable, within ${Math.round(this.actionTimeoutMs / 1000)} s`,
+    );
+  }
+
+  private async allPageSecrets(
+    page: Page,
+    s: AgentSession,
+  ): Promise<{ secrets: string[]; unreadable: boolean }> {
+    const fields = await sensitiveFields(page, false).catch(() => null);
+    return {
+      secrets: [...new Set([...s.secrets(), ...(fields?.values ?? [])])],
+      unreadable: fields === null,
+    };
+  }
+
+  private async ensureLocatorSafe(
+    loc: PwLocator,
+    parsed: ParsedLocator,
+    secrets: readonly string[],
+    deadline: number,
+  ): Promise<void> {
+    if (parsed.kind === 'ref' || parsed.kind === 'css' || secrets.length === 0) return;
+    const needle = parsed.kind === 'role' ? parsed.name : parsed.value;
+    if (needle === undefined) return;
+    const exact = parsed.exact === true;
+    const count = await loc.count().catch(() => 0);
+    if (count === 0) return;
+    const limit = Math.min(count, 10);
+    for (let i = 0; i < limit; i++) {
+      const el = loc.nth(i);
+      const texts = await el
+        .evaluate((node) => {
+          const out: string[] = [];
+          const doc = node.ownerDocument;
+          const collectFrom = (elNode: Element) => {
+            for (const attr of ['aria-label', 'placeholder', 'title', 'alt']) {
+              const v = elNode.getAttribute(attr);
+              if (v) out.push(v);
+            }
+            const labelledBy = elNode.getAttribute('aria-labelledby');
+            if (labelledBy && doc) {
+              for (const id of labelledBy.split(/\s+/)) {
+                if (!id) continue;
+                const refEl = doc.getElementById(id);
+                if (refEl?.textContent) out.push(refEl.textContent);
+              }
+            }
+            if (
+              elNode instanceof HTMLInputElement &&
+              (elNode.type === 'button' || elNode.type === 'submit' || elNode.type === 'reset') &&
+              elNode.value
+            ) {
+              out.push(elNode.value);
+            }
+          };
+          if (node.textContent) out.push(node.textContent);
+          if (node instanceof Element) {
+            collectFrom(node);
+            for (const sub of node.querySelectorAll(
+              '[aria-label], [aria-labelledby], img[alt], input[type="button" i], input[type="submit" i], input[type="reset" i]',
+            )) {
+              collectFrom(sub);
+            }
+          }
+          if (node instanceof HTMLElement && 'labels' in node && node.labels) {
+            for (const lb of Array.from(node.labels as NodeListOf<HTMLLabelElement>)) {
+              if (lb.textContent) out.push(lb.textContent);
+            }
+          }
+          return out;
+        })
+        .catch(() => null);
+      if (texts === null) return await this.failAsTimeoutAt(deadline);
+      const hasSecret = texts.some((t) => stripSecretsForMatch(t, secrets) !== t);
+      if (!hasSecret) continue;
+      const matchedRedacted = texts.some((t) => {
+        const stripped = stripSecretsForMatch(t, secrets);
+        return exact
+          ? stripped.trim() === needle
+          : stripped.toLowerCase().includes(needle.toLowerCase());
+      });
+      if (!matchedRedacted) return await this.failAsTimeoutAt(deadline);
+    }
+  }
+
+  open(url: string): Promise<PageInfo> {
+    return this.call('browser_open', (s) =>
+      this.serializeBrowser(async () => {
+        if (typeof url !== 'string' || url.length === 0 || url.length > MAX_URL) {
+          throw new ToolError('url must be a non-empty string');
+        }
+        let parsed: URL;
+        try {
+          parsed = new URL(url);
+        } catch {
+          throw new ToolError('url is not a valid absolute URL');
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new ToolError('only http and https URLs can be opened');
+        }
+        const page = s.currentPage() ?? (await s.newPage());
+        this.snapshotRefs.delete(page);
+        const go = () =>
+          page.goto(parsed.href, {
+            waitUntil: 'domcontentloaded',
+            timeout: this.navigationTimeoutMs,
+          });
+        try {
+          try {
+            await go();
+          } catch (err) {
+            if (
+              !/interrupted by another navigation/.test(err instanceof Error ? err.message : '')
+            ) {
+              throw err;
+            }
+            const landed = await page
+              .waitForURL(parsed.href, { waitUntil: 'domcontentloaded', timeout: 5_000 })
+              .then(
+                () => true,
+                () => false,
+              );
+            if (!landed) await go();
+          }
+        } catch (err) {
+          await page.waitForLoadState('load', { timeout: 2_000 }).catch(() => {});
+          if (err instanceof errors.TimeoutError) throw new ToolError('navigation timed out');
+          const code = /net::ERR_[A-Z_]+/.exec(err instanceof Error ? err.message : '');
+          throw new ToolError(`navigation failed${code ? `: ${code[0]}` : ''}`);
+        }
+        return this.info(s);
+      }),
+    );
   }
 
   click(target: Locator): Promise<PageInfo> {
-    return this.call('browser_click', async (s) => {
-      const parsed = parseLocator(target);
-      const page = this.requirePage(s);
-      try {
-        await toPlaywright(page, parsed).click({ timeout: this.actionTimeoutMs });
-      } catch (err) {
-        actionError(err, this.actionTimeoutMs);
-      }
-      await this.settle(page);
-      return this.info(s);
-    });
+    return this.call('browser_click', (s) =>
+      this.serializeBrowser(async () => {
+        const parsed = parseLocator(target);
+        const page = this.requirePage(s);
+        const deadline = Date.now() + this.actionTimeoutMs;
+        const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
+        const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
+        const pageSecrets = namedNonRef
+          ? await this.allPageSecrets(page, s)
+          : { secrets: [] as string[], unreadable: false };
+        try {
+          if (pageSecrets.unreadable) {
+            await this.failAsTimeoutAt(deadline);
+          }
+          if (pageSecrets.secrets.length > 0) {
+            await loc.first().waitFor({
+              state: 'attached',
+              timeout: Math.max(1, deadline - Date.now()),
+            });
+            await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
+          }
+          await loc.click({ timeout: Math.max(1, deadline - Date.now()) });
+        } catch (err) {
+          actionError(err, this.actionTimeoutMs);
+        }
+        await this.settle(page);
+        return this.info(s);
+      }),
+    );
   }
 
   type(target: Locator, text: string, opts?: { submit?: boolean }): Promise<PageInfo> {
-    return this.call('browser_type', async (s) => {
-      const parsed = parseLocator(target);
-      if (typeof text !== 'string' || text.length > MAX_TYPED) {
-        throw new ToolError(`text must be a string of at most ${MAX_TYPED} characters`);
-      }
-      if (opts !== undefined && opts !== null) {
-        if (!isPlainObject(opts) || Object.keys(opts).some((k) => k !== 'submit')) {
-          throw new ToolError('options may only contain submit');
+    return this.call('browser_type', (s) =>
+      this.serializeBrowser(async () => {
+        const parsed = parseLocator(target);
+        if (typeof text !== 'string' || text.length > MAX_TYPED) {
+          throw new ToolError(`text must be a string of at most ${MAX_TYPED} characters`);
         }
-        if (opts.submit !== undefined && typeof opts.submit !== 'boolean') {
-          throw new ToolError('submit must be a boolean');
+        if (opts !== undefined && opts !== null) {
+          if (!isPlainObject(opts) || Object.keys(opts).some((k) => k !== 'submit')) {
+            throw new ToolError('options may only contain submit');
+          }
+          if (opts.submit !== undefined && typeof opts.submit !== 'boolean') {
+            throw new ToolError('submit must be a boolean');
+          }
         }
-      }
-      const page = this.requirePage(s);
-      const loc = toPlaywright(page, parsed);
-      try {
-        await loc.waitFor({ state: 'attached', timeout: this.actionTimeoutMs });
-        if ((await loc.and(page.locator(`css=${TEXT_FIELDS_CSS}`)).count()) === 0) {
-          throw new ToolError('the target is not an editable text field');
+        const page = this.requirePage(s);
+        const deadline = Date.now() + this.actionTimeoutMs;
+        const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
+        const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
+        const pageSecrets = namedNonRef
+          ? await this.allPageSecrets(page, s)
+          : { secrets: [] as string[], unreadable: false };
+        try {
+          if (pageSecrets.unreadable) {
+            await this.failAsTimeoutAt(deadline);
+          }
+          if (pageSecrets.secrets.length > 0) {
+            await loc.first().waitFor({
+              state: 'attached',
+              timeout: Math.max(1, deadline - Date.now()),
+            });
+            await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
+          }
+          await loc.waitFor({
+            state: 'attached',
+            timeout: Math.max(1, deadline - Date.now()),
+          });
+          if ((await loc.and(page.locator(`css=${TEXT_FIELDS_CSS}`)).count()) === 0) {
+            throw new ToolError('the target is not an editable text field');
+          }
+          if ((await loc.and(page.locator(`css=${SENSITIVE_FIELDS_CSS}`)).count()) > 0) {
+            throw new ToolError(
+              'this is a password or one-time-code field; the agent cannot type into it. Use auth_login.',
+            );
+          }
+          await loc.fill(text, { timeout: Math.max(1, deadline - Date.now()) });
+          if (opts?.submit) {
+            await loc.press('Enter', { timeout: Math.max(1, deadline - Date.now()) });
+          }
+        } catch (err) {
+          actionError(err, this.actionTimeoutMs);
         }
-        if ((await loc.and(page.locator(`css=${SENSITIVE_FIELDS_CSS}`)).count()) > 0) {
-          throw new ToolError(
-            'this is a password or one-time-code field; the agent cannot type into it. Use auth_login.',
-          );
-        }
-        await loc.fill(text, { timeout: this.actionTimeoutMs });
-        if (opts?.submit) await loc.press('Enter', { timeout: this.actionTimeoutMs });
-      } catch (err) {
-        actionError(err, this.actionTimeoutMs);
-      }
-      await this.settle(page);
-      return this.info(s);
-    });
+        await this.settle(page);
+        return this.info(s);
+      }),
+    );
   }
 
   snapshot(): Promise<SnapshotResult> {
-    return this.call('browser_snapshot', async (s) => {
-      const page = this.requirePage(s);
-      const before = await sensitiveFields(page).catch(() => null);
-      let raw: string;
-      try {
-        raw = await page.locator('body').ariaSnapshot({ timeout: this.actionTimeoutMs });
-      } catch (err) {
-        actionError(err, this.actionTimeoutMs);
-      }
-      const after = await sensitiveFields(page).catch(() => null);
-      let snapshot: string;
-      if (before && after) {
-        snapshot = redactSnapshot(raw, {
-          prefixes: new Set([...before.prefixes, ...after.prefixes]),
-          values: [...before.values, ...after.values],
-        });
-      } else {
-        snapshot = redactSnapshot(raw, { prefixes: new Set(), values: [] }, true);
-      }
-      const secrets = s.secrets();
-      snapshot = scrubString(snapshot, secrets);
-      if (snapshot.length > MAX_SNAPSHOT) {
-        snapshot = `${truncateScrubbed(snapshot, MAX_SNAPSHOT, secrets)}\n[snapshot truncated]`;
-      }
-      const humanCheck = (await s.humanCheck(page)) !== null;
-      return { ...(await this.info(s)), snapshot, humanCheck };
-    });
+    return this.call('browser_snapshot', (s) =>
+      this.serializeBrowser(async () => {
+        const page = this.requirePage(s);
+        const before = await sensitiveFields(page, true).catch(() => null);
+        let raw: string;
+        try {
+          raw = await page
+            .locator('body')
+            .ariaSnapshot({ mode: 'ai', timeout: this.actionTimeoutMs });
+        } catch (err) {
+          actionError(err, this.actionTimeoutMs);
+        }
+        const after = await sensitiveFields(page, false).catch(() => null);
+        const sameFields =
+          before !== null &&
+          after !== null &&
+          before.signatures.length === after.signatures.length &&
+          before.signatures.every((sig, idx) => sig === after.signatures[idx]);
+        const stripped = stripIframeChildren(raw);
+        let snapshot: string;
+        if (sameFields) {
+          snapshot = redactSnapshot(stripped, {
+            prefixes: before.prefixes,
+            values: [...before.values, ...after.values],
+          });
+        } else {
+          snapshot = redactSnapshot(
+            stripped,
+            {
+              prefixes: new Set(),
+              values: [...(before?.values ?? []), ...(after?.values ?? [])],
+            },
+            true,
+          );
+        }
+        const secrets = s.secrets();
+        snapshot = scrubString(snapshot, secrets);
+        const assigned = assignOpaqueRefs(snapshot);
+        snapshot = assigned.snapshot;
+        this.snapshotRefs.set(page, { url: page.url(), refs: assigned.refs });
+        if (snapshot.length > MAX_SNAPSHOT) {
+          snapshot = `${truncateScrubbed(snapshot, MAX_SNAPSHOT, secrets)}\n[snapshot truncated]`;
+        }
+        const humanCheck = (await s.humanCheck(page)) !== null;
+        return { ...(await this.info(s)), snapshot, humanCheck };
+      }),
+    );
   }
 
   private status(

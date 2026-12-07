@@ -3,6 +3,13 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Core, signer, and web approver hardening (2026-12-06)
+
+- **MCP locator oracle (`packages/core/src/agent-port.ts`, `packages/mcp/src/tools.ts`, `packages/mcp/src/port.ts`).** `checkCss()` now rejects CSS attribute value matchers (`[...]` containing `=`, `~=`, `|=`, `^=`, `$=`, `*=`) and Playwright text-matching pseudo-classes (`:has-text`, `:text`, `:text-is`, `:text-matches`, `:nth-match`, or escaped pseudo-class names). `browser_open`, `browser_click`, `browser_type`, and `browser_snapshot` serialize per agent (`serializeBrowser`). `browser_snapshot` uses Playwright AI mode (`ariaSnapshot({ mode: 'ai' })`), strips `<iframe>` subtrees, redacts sensitive fields and remembered secrets, and maps interactive elements to random opaque `[ref=r_...]` tokens (`{ ref }` targets). Non-`ref` text/role/label/placeholder locators that match only via a secret substring wait out `actionTimeoutMs` and fail identically to a miss.
+- **Web approver clock (`packages/approver/src/page/app.js`).** `checkStatement` now receives local `Date.now()` instead of an unbounded `clockOffset` derived from `/api/state` `data.now`, preventing a compromised core from banking post-dated approvals.
+- **Signer single-use handoff grants (`packages/signer/src/server.ts`).** Single-use `webauthn.get` grants are deleted immediately from `this.grants` (and tracked in `spentSingleGrants` until `g.until` so repeat attempts fail with `grant_used`); single-use `fill` grants track `spentFields` per approved field and delete once all `g.scope` fields are spent; and `consumeKey` floors grant-backed `usedApprovals` TTLs to `g.until` so unsigned `s.expiresAt` cannot evict replay guards or bypass burn-on-error.
+- **Handoff subdomain deny checks (`packages/core/src/handoff.ts`).** `HandoffManager` re-reads the current verified origin and re-checks `policy.resolve` after async waits in `openFor()`, inside `onNav`, `start`, `controlled`, `frame`, and `detail`, ending the handoff immediately on `deny` and updating `h.origin` / `h.host` on allowed same-site sibling navigations.
+
 ## Internal approver signatures on ML-DSA-65 and Node 26.13.1+ floor (2026-12-04)
 
 - `packages/approver/src/keys.ts` and `packages/signer/src/approval.ts` replace Ed25519 with
@@ -1041,7 +1048,7 @@ Plan: `APPROVER_INTEGRITY_PLAN.md`. Closes M4's known limit without the native a
   The page never uses the server's `challenge` field (kept for other clients and tests).
 - **`checkStatement`** is the iOS app's `StatementCheck` plus what only the web card has:
   request id, `userVerified`, lifetime (≤ 5 min, ≤ 60 s `strong`), freshness against the
-  broker clock, unknown statement fields refused, site (`verifiedOrigin` equal to the card's,
+  device's own clock, unknown statement fields refused, site (`verifiedOrigin` equal to the card's,
   its host within `rpId` on a label boundary), kind × action × credential type (fill:
   `clientDataHash` = hash of the shown type's fill scope), allow-for signed exactly as shown
   and never on `strong`, `keepSignedIn` exactly when ticked (same site, `strong` only), P3b
