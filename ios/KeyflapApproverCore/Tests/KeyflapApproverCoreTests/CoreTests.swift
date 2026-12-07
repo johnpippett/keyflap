@@ -118,6 +118,17 @@ final class StatementCheckTests: XCTestCase {
                   request(display(allowForMs: 1_800_000)))
     }
 
+    func testRefusesApprovalWhenTheDisplayHasAnUnreviewedTerm() throws {
+        let shown = Display(intentText: "sign in to github", intentAt: now - 1_000,
+                            verifiedOrigin: "https://github.com", agentName: "claude",
+                            credentialType: "passkey", action: "sign-in",
+                            extra: ["keepSignedInSite": .string("https://github.com")])
+        let approval = try statement()
+        XCTAssertThrowsError(try check(approval, request(shown))) {
+            XCTAssertEqual($0 as? StatementError, .unknownField("display"))
+        }
+    }
+
     func testRefusesStatementsWithUnknownTerms() {
         XCTAssertThrowsError(try statement(["scope": .string("everything")])) { e in
             XCTAssertEqual(e as? StatementError, .unknownField("scope"))

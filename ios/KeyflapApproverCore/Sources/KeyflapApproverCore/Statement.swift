@@ -201,6 +201,7 @@ public enum StatementCheck {
 
         switch request.kind {
         case .credential(let d):
+            guard d.extra.isEmpty else { throw StatementError.unknownField("display") }
             guard s.verifiedOrigin == d.verifiedOrigin else { throw fail("site") }
             guard let host = OriginParts(d.verifiedOrigin)?.host, Self.host(host, isWithin: s.rpId) else {
                 throw fail("site")

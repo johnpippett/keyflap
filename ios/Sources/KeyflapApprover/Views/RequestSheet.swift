@@ -102,7 +102,7 @@ struct RequestSheet: View {
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .topTrailing) {
-            if !reduceMotion && meetsThreshold(drag) {
+            if meetsThreshold(drag) {
                 stamp(approved: drag > 0)
                     .padding(12)
                     .accessibilityHidden(true)
@@ -184,7 +184,7 @@ struct RequestSheet: View {
             Flap(title: phase == .approved ? "Approved" : "Denied",
                  icon: phase == .approved ? "checkmark" : "xmark", approved: phase == .approved)
             continueButton
-        } else if ended {
+        } else if ended && !deciding {
             notice("This request has ended. It may have expired or been answered on another phone.")
             continueButton
         } else {
