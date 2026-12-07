@@ -3,6 +3,30 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Weekly dependency and Public Suffix List updates (2026-12-06)
+
+This update changes direct dependencies, transitive overrides, CI action pins, and the
+signer Public Suffix List snapshot:
+
+- `tldts` changes from `7.6.4` to `7.6.6` in `packages/core/package.json`. This aligns
+  the core parser with the updated signer Public Suffix List snapshot.
+- `packages/signer/src/psl/public_suffix_list.dat` updates from `2026-11-29_08-21-45_UTC`
+  to `2026-12-05_15-43-10_UTC`. This snapshot adds 45 private suffixes, replaces
+  `strw.app` with `*.strw.app`, moves `xwx.me`, and removes `hercules-app.com`.
+- `pnpm-workspace.yaml` adds `cross-spawn@<7.1.2: 7.1.2` and updates `qs@<6.17.1: 6.17.1`.
+  `cross-spawn` `7.1.2` fixes `GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`, and
+  `GHSA-w3gc-668g-rf8f` under `@modelcontextprotocol/sdk`. `qs` `6.17.1` adds prototype
+  key guards and fixes sparse-array limit counts.
+- `@biomejs/biome` updates from `2.6.9` to `2.6.10`, and `vite` updates from `8.4.0` to
+  `8.4.1` in `package.json`.
+- `.github/workflows/ci.yml`, `.github/workflows/macos.yml`, and
+  `.github/workflows/release.yml` update `actions/setup-node` from `v7.1.0` to `v7.2.0`
+  (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`).
+
+Run `pnpm check:static`, `pnpm audit`, `pnpm test:unit`, and `pnpm test:e2e` under
+Node 26.14.0 to verify this change. Revert the commit to restore the previous lockfile,
+overrides, workflow pins, and snapshot.
+
 ## Core, signer, and web approver hardening (2026-12-06)
 
 - **MCP locator oracle (`packages/core/src/agent-port.ts`, `packages/mcp/src/tools.ts`, `packages/mcp/src/port.ts`).** `checkCss()` now rejects CSS attribute value matchers (`[...]` containing `=`, `~=`, `|=`, `^=`, `$=`, `*=`) and Playwright text-matching pseudo-classes (`:has-text`, `:text`, `:text-is`, `:text-matches`, `:nth-match`, or escaped pseudo-class names). `browser_open`, `browser_click`, `browser_type`, and `browser_snapshot` serialize per agent (`serializeBrowser`). `browser_snapshot` uses Playwright AI mode (`ariaSnapshot({ mode: 'ai' })`), strips `<iframe>` subtrees, redacts sensitive fields and remembered secrets, and maps interactive elements to random opaque `[ref=r_...]` tokens (`{ ref }` targets). Non-`ref` text/role/label/placeholder locators that match only via a secret substring wait out `actionTimeoutMs` and fail identically to a miss.
