@@ -27,7 +27,7 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if let mark = UIImage(named: "KeyflapMark.png", in: .main, compatibleWith: nil) {
-                    Image(uiImage: mark.withRenderingMode(.original))
+                    Image(uiImage: mark.withRenderingMode(.alwaysOriginal))
                         .resizable()
                         .scaledToFit()
                         .frame(width: 28, height: 28)
