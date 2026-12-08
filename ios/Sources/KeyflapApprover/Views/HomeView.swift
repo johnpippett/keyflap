@@ -288,13 +288,13 @@ struct LiveFlapTag: View {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(
+            .background {
                 VStack(spacing: 0) {
                     Theme.paper
                     Theme.paper.opacity(0.92)
-                },
-                in: RoundedRectangle(cornerRadius: 3, style: .continuous)
-            )
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            }
             .overlay {
                 Rectangle()
                     .fill(Theme.ink.opacity(0.18))
