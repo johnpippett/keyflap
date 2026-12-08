@@ -88,6 +88,7 @@ export { hasUnsafeText, printable } from './display-text.ts';
 export { type Detection, detectStep, FillDriver, type FillStep } from './fill.ts';
 export { type CoreGrant, GrantBook, type GrantQuery } from './grants.ts';
 export {
+  type EncodedWindow,
   type HeadAEvaluation,
   type HeadBEvaluation,
   type InstallGuardModelOptions,
@@ -96,6 +97,7 @@ export {
   installGuardModel,
   type LoadIntentGuardOptions,
   loadIntentGuard,
+  slidingTokenWindows,
   truncateEncodedTokens,
   validateModelBaseUrl,
 } from './guard.ts';
