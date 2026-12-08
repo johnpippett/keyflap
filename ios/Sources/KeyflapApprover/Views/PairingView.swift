@@ -115,12 +115,13 @@ struct PairingView: View {
                 }
                 .padding(20)
             }
+            .font(Theme.body)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Pair a broker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(flow.step == .done(host: doneHost) ? "Done" : "Cancel") {
+                    Button(isDone ? "Done" : "Cancel") {
                         flow.cancel()
                         dismiss()
                     }
@@ -133,9 +134,9 @@ struct PairingView: View {
         }
     }
 
-    private var doneHost: String {
-        if case .done(let h) = flow.step { return h }
-        return ""
+    private var isDone: Bool {
+        if case .done = flow.step { return true }
+        return false
     }
 
     // MARK: Steps
@@ -143,8 +144,8 @@ struct PairingView: View {
     @ViewBuilder
     private var input: some View {
         Text("On the broker machine, the daemon shows a QR code when a phone can pair (or run `keyflap approver qr`).")
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(Theme.body)
+            .foregroundStyle(Theme.soft)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -153,12 +154,12 @@ struct PairingView: View {
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Theme.accent.opacity(0.5), lineWidth: 2)
+                    .strokeBorder(Theme.steel, lineWidth: 2)
             )
 
         HStack {
             VStack { Divider() }
-            Text("or").font(.footnote).foregroundStyle(.secondary)
+            Text("or").font(Theme.small).foregroundStyle(Theme.soft)
             VStack { Divider() }
         }
 
@@ -166,7 +167,7 @@ struct PairingView: View {
             Text("Paste the pairing link")
                 .font(.subheadline.weight(.semibold))
             TextField("https://…/pair#…", text: $pasted, axis: .vertical)
-                .font(.footnote.monospaced())
+                .font(Theme.data)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -182,14 +183,15 @@ struct PairingView: View {
                 Spacer()
                 Button("Pair") { flow.start(pasted, model: model) }
                     .buttonStyle(.borderedProminent)
+                    .tint(Theme.blue)
                     .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
 
         Label("Treat the link like a password: whoever uses it first becomes an approver. It works once and expires after 10 minutes.",
               systemImage: "lock.shield")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(Theme.small)
+            .foregroundStyle(Theme.soft)
     }
 
     @ViewBuilder
@@ -216,7 +218,7 @@ struct PairingView: View {
                 .font(.system(size: 54))
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text(text).multilineTextAlignment(.center).foregroundStyle(Theme.soft)
             Button(button, action: action).buttonStyle(.bordered)
         }
         .padding()
@@ -227,7 +229,7 @@ struct PairingView: View {
     private func working(_ message: String) -> some View {
         VStack(spacing: 16) {
             ProgressView().controlSize(.large)
-            Text(message).font(.headline).multilineTextAlignment(.center)
+            Text(message).font(Theme.emphasis).multilineTextAlignment(.center)
         }
         .padding(.top, 60)
     }
@@ -239,13 +241,12 @@ struct PairingView: View {
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             Text("Approve on your other phone")
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(25, relativeTo: .title2))
             Text("\(host) already has a phone. On it, approve the request that shows this code:")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
             Text(check)
-                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .font(Theme.monospace(28, relativeTo: .largeTitle))
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(.vertical, 14)
@@ -262,17 +263,16 @@ struct PairingView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 72))
                 .foregroundStyle(Theme.approve)
-                .symbolEffect(.bounce, value: host)
                 .accessibilityHidden(true)
             Text("Paired with \(host)")
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(25, relativeTo: .title2))
                 .multilineTextAlignment(.center)
             Text("Sign-in requests from this broker will appear here. Approving always takes \(ApprovalKey.biometryName).")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.blue)
                 .controlSize(.large)
         }
         .padding(.top, 40)
@@ -292,6 +292,7 @@ struct PairingView: View {
                 flow.reset()
             }
             .buttonStyle(.borderedProminent)
+            .tint(Theme.blue)
         }
         .padding(.top, 40)
     }

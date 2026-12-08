@@ -63,7 +63,7 @@ public enum Formatting {
         return "\(s / 60):\(String(format: "%02d", s % 60))"
     }
 
-    /// Extra display fields from a newer broker, as "key: value" lines (never hidden).
+    /// Format opaque display fields for diagnostic output, not for approval prompts.
     public static func extraLines(_ extra: [String: JSONValue]) -> [String] {
         extra.keys.sorted().map { k in
             let v = extra[k]!

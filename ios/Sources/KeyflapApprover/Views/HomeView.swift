@@ -1,5 +1,6 @@
 import KeyflapApproverCore
 import SwiftUI
+import UIKit
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
@@ -24,6 +25,15 @@ struct HomeView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Keyflap")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if let mark = UIImage(named: "KeyflapMark.png", in: .main, compatibleWith: nil) {
+                    Image(uiImage: mark.withRenderingMode(.alwaysOriginal))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink {
                     SettingsView()
@@ -76,8 +86,8 @@ struct HomeView: View {
             if model.history.isEmpty {
                 Card {
                     Label("Approvals and denials made on this iPhone show up here.", systemImage: "clock")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.soft)
                 }
             } else {
                 Card(padding: 0) {
@@ -98,8 +108,8 @@ struct SectionHeader: View {
 
     var body: some View {
         Text(title)
-            .font(.headline)
-            .foregroundStyle(.secondary)
+            .font(Theme.emphasis)
+            .foregroundStyle(Theme.soft)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -125,21 +135,18 @@ struct StatusHero: View {
         VStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(LinearGradient(colors: [Theme.accent.opacity(0.25), Theme.accent.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                    .fill(Theme.rail)
                 Image(systemName: model.pending.isEmpty ? "checkmark.shield.fill" : "bell.badge.fill")
                     .font(.system(size: size * 0.42, weight: .semibold))
                     .foregroundStyle(Theme.accent)
-                    .symbolEffect(.bounce, value: model.pending.count)
-                    .contentTransition(.symbolEffect(.replace))
             }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             Text(line.0)
-                .font(.title2.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(25, relativeTo: .title2))
             Text(line.1)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(Theme.body)
+                .foregroundStyle(Theme.soft)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -154,16 +161,18 @@ struct WelcomeCard: View {
     var body: some View {
         Card(padding: 20) {
             Text("How it works")
-                .font(.headline)
-            Step(n: 1, text: "On the broker machine, start the daemon with --approver phone. It prints a pairing QR code.")
+                .font(Theme.emphasis)
+            Step(n: 1, text: "On the broker machine, start the daemon with `--approver phone`. It prints a pairing QR code.")
             Step(n: 2, text: "Scan it here. This iPhone makes an approval key in its Secure Enclave, protected by \(ApprovalKey.biometryName).")
             Step(n: 3, text: "When an agent needs to sign in, you see the site, the agent and your own words, and approve with \(ApprovalKey.biometryName).")
             Button(action: pair) {
                 Label("Pair with a broker", systemImage: "qrcode.viewfinder")
-                    .font(.headline)
+                    .font(Theme.label)
+                    .foregroundStyle(Theme.paper)
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Theme.blue)
             .buttonBorderShape(.roundedRectangle(radius: 14))
             .padding(.top, 4)
         }
@@ -171,18 +180,18 @@ struct WelcomeCard: View {
 
     struct Step: View {
         let n: Int
-        let text: String
+        let text: LocalizedStringKey
 
         var body: some View {
             HStack(alignment: .top, spacing: 12) {
                 Text("\(n)")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white)
+                    .font(Theme.label)
+                    .foregroundStyle(Theme.paper)
                     .frame(width: 24, height: 24)
-                    .background(Theme.accent, in: Circle())
+                    .background(Theme.blue, in: Circle())
                     .accessibilityHidden(true)
                 Text(text)
-                    .font(.callout)
+                    .font(Theme.body)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -203,11 +212,11 @@ struct PendingCard: View {
                         .frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Formatting.siteHost(d.verifiedOrigin))
-                            .font(.headline)
+                            .font(Theme.emphasis)
                             .lineLimit(1)
                         Text("\(Formatting.clean(d.agentName)) · \(Formatting.credentialLabel(d.credentialType))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(Theme.body)
+                            .foregroundStyle(Theme.soft)
                             .lineLimit(1)
                     }
                 case .pair:
@@ -215,10 +224,10 @@ struct PendingCard: View {
                         .font(.title)
                         .foregroundStyle(Theme.accent)
                         .frame(width: 48, height: 48)
-                    Text("Add another phone?").font(.headline)
+                    Text("Add another phone?").font(Theme.emphasis)
                 case .unknown:
                     Image(systemName: "questionmark.circle").font(.title).frame(width: 48, height: 48)
-                    Text("Unknown request").font(.headline)
+                    Text("Unknown request").font(Theme.emphasis)
                 }
                 Spacer()
                 CountdownRing(
@@ -244,7 +253,7 @@ struct BrokerRow: View {
 
     private var dot: (Color, String) {
         switch status.reachability {
-        case .unknown: return (.secondary, "Checking…")
+        case .unknown: return (Theme.muted, "Checking…")
         case .online: return (Theme.approve, status.apnsRegistered ? "Connected · push on" : "Connected")
         case .offline(let why): return (Theme.notice, why)
         case .unpaired: return (Theme.deny, "No longer paired. Unpair and pair again.")
@@ -259,10 +268,10 @@ struct BrokerRow: View {
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(broker.host).font(.body.weight(.semibold)).lineLimit(1)
+                Text(broker.host).font(Theme.emphasis).lineLimit(1)
                 HStack(spacing: 6) {
                     Circle().fill(dot.0).frame(width: 8, height: 8).accessibilityHidden(true)
-                    Text(dot.1).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(dot.1).font(Theme.small).foregroundStyle(Theme.soft).lineLimit(2)
                 }
             }
             Spacer()

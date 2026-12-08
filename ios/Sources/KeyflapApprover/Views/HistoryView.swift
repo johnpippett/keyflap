@@ -38,24 +38,27 @@ struct HistoryView: View {
                             HistoryRow(entry: e)
                             if let site = e.site {
                                 Text(Formatting.clean(site))
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
+                                    .font(Theme.data)
+                                    .foregroundStyle(Theme.soft)
                                     .padding(.leading, 40)
                             }
                         }
                         .padding(.vertical, 2)
+                        .listRowBackground(Theme.card)
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Activity")
         .toolbar {
             if !model.history.isEmpty {
-                Button("Clear", role: .destructive) { confirmClear = true }
+                Button("Clear") { confirmClear = true }
             }
         }
         .confirmationDialog("Clear the activity list on this iPhone?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear activity", role: .destructive) { model.clearHistory() }
+            Button("Clear activity") { model.clearHistory() }
         } message: {
             Text("The broker's own audit log is not affected.")
         }

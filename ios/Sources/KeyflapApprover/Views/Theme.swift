@@ -1,22 +1,41 @@
 import KeyflapApproverCore
 import SwiftUI
-import UIKit
 
 enum Theme {
-    /// A calm indigo-blue, a little lighter in dark mode.
-    static let accent = Color(UIColor { t in
-        t.userInterfaceStyle == .dark
-            ? UIColor(red: 0.45, green: 0.56, blue: 1.0, alpha: 1)
-            : UIColor(red: 0.22, green: 0.33, blue: 0.86, alpha: 1)
-    })
-    static let approve = Color(UIColor.systemGreen)
-    static let deny = Color(UIColor.systemRed)
-    static let card = Color(UIColor.secondarySystemGroupedBackground)
-    static let background = Color(UIColor.systemGroupedBackground)
-    static let notice = Color(UIColor.systemOrange)
+    static let ink = color(0x0a0b0f)
+    static let lifted = color(0x14161d)
+    static let rail = color(0x1f222b)
+    static let steel = color(0x2c303b)
+    static let paper = color(0xf4f5f7)
+    static let blue = color(0x1f3bd1)
+    static let accent = color(0x7b91ff)
+    static let muted = color(0x9ba1b0)
+    static let soft = color(0xc4c8d2)
+    static let background = ink
+    static let card = lifted
+    static let approve = accent
+    static let deny = paper
+    static let notice = soft
+
+    static func heading(_ size: CGFloat = 42, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
+        .custom("BarlowCondensed-ExtraBold", size: size, relativeTo: style)
+    }
+
+    static let label = Font.custom("BarlowCondensed-Bold", size: 16, relativeTo: .subheadline)
+    static let body = Font.custom("Barlow-Regular", size: 18, relativeTo: .body)
+    static let emphasis = Font.custom("Barlow-SemiBold", size: 18, relativeTo: .body)
+    static let small = Font.custom("Barlow-Regular", size: 15, relativeTo: .footnote)
+    static let data = monospace(12, relativeTo: .footnote)
+
+    static func monospace(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
+        .custom("MartianMonoSemiExpanded-Regular", size: size, relativeTo: style)
+    }
+
+    private static func color(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
 }
 
-/// A rounded card on the grouped background.
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
@@ -29,37 +48,30 @@ struct Card<Content: View>: View {
     }
 }
 
-/// A circle with the site's first letter, tinted from the host name (stable per site).
 struct SiteMonogram: View {
     let host: String
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 64
 
-    private var tint: Color {
-        let h = host.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
-        return Color(hue: Double(h % 360) / 360, saturation: 0.55, brightness: 0.85)
-    }
-
     var body: some View {
         Text(host.isEmpty ? "?" : host.prefix(1).uppercased())
-            .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
+            .font(Theme.heading(size * 0.45))
+            .foregroundStyle(Theme.paper)
             .frame(width: size, height: size)
             .background(
-                LinearGradient(colors: [tint, tint.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                Theme.blue,
                 in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
             )
             .accessibilityHidden(true)
     }
 }
 
-/// A small capsule label ("SIGN-IN REQUEST").
 struct Tag: View {
     let text: String
     var color: Color = Theme.accent
 
     var body: some View {
         Text(text.uppercased())
-            .font(.caption2.weight(.bold))
+            .font(Theme.label)
             .tracking(0.8)
             .foregroundStyle(color)
             .padding(.horizontal, 10)
@@ -70,6 +82,7 @@ struct Tag: View {
 
 /// Remaining time as a ring with m:ss, ticking every second against the broker's clock.
 struct CountdownRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let expiresAt: Int64
     let total: Int64
     let now: () -> Int64
@@ -77,16 +90,16 @@ struct CountdownRing: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let left = max(0, expiresAt - now())
-            let fraction = total > 0 ? Double(left) / Double(total) : 0
+            let fraction = total > 0 ? min(1, Double(left) / Double(total)) : 0
             ZStack {
-                Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 4)
+                Circle().stroke(Theme.steel, lineWidth: 4)
                 Circle()
                     .trim(from: 0, to: fraction)
                     .stroke(left < 15_000 ? Theme.deny : Theme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 1), value: fraction)
+                    .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
                 Text(Formatting.countdown(ms: left))
-                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .font(Theme.data)
             }
             .frame(width: 52, height: 52)
             .accessibilityElement(children: .ignore)
@@ -95,28 +108,26 @@ struct CountdownRing: View {
     }
 }
 
-/// One labelled row on the request sheet.
 struct DetailRow: View {
     let icon: String
     let label: String
     let value: String
-    var monospaced = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: icon)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
                 .frame(width: 22)
                 .accessibilityHidden(true)
             Text(label)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.soft)
             Spacer(minLength: 12)
             Text(value)
-                .font(monospaced ? .callout.monospaced() : .callout.weight(.medium))
+                .font(Theme.emphasis)
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
         }
-        .font(.callout)
+        .font(Theme.body)
         .accessibilityElement(children: .combine)
     }
 }
@@ -135,7 +146,7 @@ extension HistoryEntry.Outcome {
         switch self {
         case .approved: return Theme.approve
         case .denied: return Theme.deny
-        case .expired: return .secondary
+        case .expired: return Theme.soft
         case .failed: return Theme.notice
         }
     }
@@ -162,17 +173,17 @@ struct HistoryRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.site.map(Formatting.siteHost) ?? "New phone")
-                    .font(.body.weight(.semibold))
+                    .font(Theme.emphasis)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.soft)
                     .lineLimit(1)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(entry.outcome.label).font(.caption.weight(.semibold)).foregroundStyle(entry.outcome.color)
-                Text(entry.at, style: .time).font(.caption2).foregroundStyle(.secondary)
+                Text(entry.outcome.label).font(Theme.label).foregroundStyle(entry.outcome.color)
+                Text(entry.at, style: .time).font(Theme.small).foregroundStyle(Theme.soft)
             }
         }
         .accessibilityElement(children: .combine)

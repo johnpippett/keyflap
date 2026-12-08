@@ -1143,8 +1143,8 @@ target has never been compiled or run on a device.*
   `clientDataHash`, its key id the `credentialId`, its origin this broker, its check code
   the one shown). **Statement fields the app doesn't know are refused** (the user must
   have seen everything the signature covers); unknown display fields from a newer broker
-  are shown generically. This closes M4's known limit of the broker serving the page that
-  shows the request.
+  are not rendered and block approval until an app version can review them. This closes
+  M4's known limit of the broker serving the page that shows the request.
 - **Canonical encoding across languages.** The Swift core re-implements `canonicalJson`
   (keys sorted by UTF-16 code units, `JSON.stringify` string escaping, integers only within
   ±(2^53−1); a strict parser refuses floats, duplicate keys and lone surrogates), plus
@@ -2102,6 +2102,16 @@ package code changed for it; the decisions:
   `say --claude-code-hook` as a host-side Claude Code hook through `podman exec -i`. No new
   path from the agent. The demo is documented as not a security boundary: an agent with a
   shell as the user can run `podman exec` itself.
+
+## Native iOS request sheet and branding
+
+The app uses Keyflap colors, fonts, and icon with the native navigation and request sheet.
+Only the **Approve** and **Deny** buttons start a decision in the sheet. The app keeps the
+reviewed request in place while it sends the decision, so a notification cannot replace it.
+
+The sheet renders known display fields only. For an unknown field or request type, the app
+permits denial but not approval. Decision errors use app text, not text from a broker
+challenge or response. The web approver is unchanged.
 
 ## Brand and the phone approver's look (2026-10-22)
 

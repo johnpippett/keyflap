@@ -11,6 +11,7 @@ struct KeyflapApproverApp: App {
             RootView()
                 .environmentObject(model)
                 .tint(Theme.accent)
+                .preferredColorScheme(.dark)
                 .task { model.startPolling() }
                 .onChange(of: scenePhase) { _, phase in
                     // Poll only while open; in the background, pushes (if set up) wake the user.
@@ -27,11 +28,13 @@ struct RootView: View {
         NavigationStack {
             HomeView()
         }
-        .sheet(item: $model.active) { item in
-            RequestSheet(item: item)
-                .environmentObject(model)
-                .presentationDragIndicator(.visible)
-                .interactiveDismissDisabled(false)
+        .sheet(isPresented: Binding(get: { model.active != nil }, set: { if !$0 { model.closeReview() } })) {
+            if let item = model.active {
+                RequestSheet(item: item)
+                    .id(item.id)
+                    .environmentObject(model)
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 }

@@ -5,6 +5,9 @@ bundleID: com.example.KeyflapApprover
 product: KeyflapApprover
 infoPath: Info.plist
 iconPath: AppHost/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+resources:
+  - AppHost/Fonts
+  - AppHost/KeyflapMark.png
 # Push needs the paid Apple Developer Program (aps-environment). With a free Apple ID,
 # point this at KeyflapApprover-free.entitlements instead: no push, the app polls while open.
 entitlementsPath: KeyflapApprover.entitlements

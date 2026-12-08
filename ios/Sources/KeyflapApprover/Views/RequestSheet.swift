@@ -8,40 +8,45 @@ import SwiftUI
 struct RequestSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: PendingItem
 
     @State private var phase: ApprovalPhase = .idle
-    @State private var denyError: String?
+    @State private var decision: Decision?
+
+    private enum Decision { case approve, deny }
+
+    private var deciding: Bool { decision != nil }
     private var request: PendingRequest { item.request }
-    private var ended: Bool { !model.isPending(item) && phase != .approved && phase != .denied }
-    private var busy: Bool { ([.checking, .biometry, .sending] as [ApprovalPhase]).contains(phase) }
+    private var ended: Bool { !model.isPending(item) || request.expiresAt <= model.brokerNow(item.broker) }
+    private var result: Bool { phase == .approved || phase == .denied }
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    switch request.kind {
-                    case .credential(let d): credential(d)
-                    case .pair(let p): pair(p)
-                    case .unknown(let kind): unknown(kind)
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            ZStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        header
+                        switch request.kind {
+                        case .credential(let display): credential(display)
+                        case .pair(let pairRequest): pair(pairRequest)
+                        case .unknown: unknown
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 24)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 160)
-            }
-            VStack {
-                Spacer()
-                actions
-            }
-            if phase == .approved || phase == .denied {
-                ResultOverlay(approved: phase == .approved)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+                .accessibilityHidden(result)
+                if result {
+                    ResultOverlay(approved: phase == .approved)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
             }
         }
-        .animation(.spring(duration: 0.35), value: phase)
+        .background(Theme.background.ignoresSafeArea())
+        .interactiveDismissDisabled(deciding)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: result)
         .sensoryFeedback(.success, trigger: phase) { _, new in new == .approved }
         .sensoryFeedback(.warning, trigger: phase) { _, new in new == .denied }
         .sensoryFeedback(.error, trigger: phase) { _, new in new.isFailure }
@@ -57,10 +62,10 @@ struct RequestSheet: View {
             case .pair:
                 Tag(text: "Add a phone", color: Theme.notice)
             case .unknown:
-                Tag(text: "Unknown request", color: .secondary)
+                Tag(text: "Unknown request", color: Theme.soft)
             }
             Spacer()
-            if !ended {
+            if !ended && !result {
                 CountdownRing(
                     expiresAt: request.expiresAt,
                     total: request.expiresAt - request.createdAt,
@@ -78,39 +83,36 @@ struct RequestSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             SiteMonogram(host: host)
             Text(d.action == "register" ? "Add a passkey for" : "Sign in to")
-                .font(.title3)
-                .foregroundStyle(.secondary)
+                .font(Theme.body)
+                .foregroundStyle(Theme.soft)
             Text(host)
-                .font(.largeTitle.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(35))
                 .lineLimit(2)
                 .minimumScaleFactor(0.5)
                 .textSelection(.enabled)
                 .accessibilityLabel("Site \(host)")
             Label {
-                Text(Formatting.clean(d.verifiedOrigin)).font(.footnote.monospaced())
+                Text(Formatting.clean(d.verifiedOrigin)).font(Theme.data)
             } icon: {
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.approve)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.soft)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Verified origin \(d.verifiedOrigin), checked by the broker")
         }
 
         Card {
             Text("You said")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(Theme.label)
+                .foregroundStyle(Theme.soft)
                 .textCase(.uppercase)
             Text("“\(Formatting.clean(d.intentText))”")
-                .font(.title3)
-                .fontDesign(.serif)
-                .italic()
+                .font(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Text("\(Date(timeIntervalSince1970: Double(d.intentAt) / 1000), style: .relative) ago")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Theme.small)
+                .foregroundStyle(Theme.soft)
         }
         .accessibilityElement(children: .combine)
 
@@ -129,11 +131,11 @@ struct RequestSheet: View {
         if let ms = d.allowForMs {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.title3)
+                    .font(Theme.body)
                     .foregroundStyle(Theme.notice)
                     .accessibilityHidden(true)
                 Text(sentence(Formatting.allowForText(ms: ms)) + ".")
-                    .font(.callout.weight(.medium))
+                    .font(Theme.emphasis)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
@@ -143,14 +145,10 @@ struct RequestSheet: View {
         }
 
         if !d.extra.isEmpty {
-            Card {
-                Text("Other details from the broker")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(Formatting.extraLines(d.extra), id: \.self) { line in
-                    Text(line).font(.footnote.monospaced())
-                }
-            }
+            Label("Update Keyflap to review this request. You can still deny it.",
+                  systemImage: "exclamationmark.shield")
+                .font(Theme.body)
+                .foregroundStyle(Theme.paper)
         }
     }
 
@@ -164,33 +162,32 @@ struct RequestSheet: View {
                 .foregroundStyle(Theme.notice)
                 .accessibilityHidden(true)
             Text(Formatting.title(for: request))
-                .font(.largeTitle.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(35))
             Text("Someone used a pairing link to add \(p.newDevice == "ios-app" ? "an iPhone with the Keyflap app" : "a phone") as an approver for \(item.broker.host).")
-                .foregroundStyle(.secondary)
+                .font(Theme.body)
+                .foregroundStyle(Theme.soft)
                 .fixedSize(horizontal: false, vertical: true)
         }
         Card {
             Text("Check code")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(Theme.label)
+                .foregroundStyle(Theme.soft)
                 .textCase(.uppercase)
             Text(p.check)
-                .font(.system(.largeTitle, design: .monospaced).weight(.semibold))
+                .font(Theme.monospace(28, relativeTo: .largeTitle))
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .accessibilityLabel("Check code \(p.check.map { String($0) }.joined(separator: " "))")
             Label("Approve only if the new phone shows exactly this code. If you didn't start pairing, deny.",
                   systemImage: "exclamationmark.shield")
-                .font(.callout)
+                .font(Theme.body)
                 .foregroundStyle(Theme.notice)
         }
     }
 
-    @ViewBuilder
-    private func unknown(_ kind: String) -> some View {
-        Text("This version of Keyflap can't show this request (\(Formatting.clean(kind))), so it can't be approved here. Update the app, or deny it.")
-            .font(.body)
+    private var unknown: some View {
+        Text("This version of Keyflap can’t show this request, so it can’t be approved here. Update the app, or deny it.")
+            .font(Theme.body)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -198,40 +195,42 @@ struct RequestSheet: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if ended {
+            if ended && !deciding {
                 Label("This request has ended: it expired, was withdrawn, or was answered on another phone.",
                       systemImage: "clock.badge.xmark")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.soft)
                 Button("Close") { dismiss() }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
             } else {
                 statusLine
                 HStack(spacing: 12) {
-                    Button(role: .destructive) {
-                        deny()
+                    Button {
+                        decide(.deny)
                     } label: {
                         Label("Deny", systemImage: "xmark")
-                            .font(.headline)
+                            .font(Theme.label)
+                            .foregroundStyle(Theme.ink)
                             .frame(maxWidth: .infinity, minHeight: 56)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.deny)
-                    .disabled(busy)
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.paper)
+                    .disabled(deciding)
                     .accessibilityHint("Refuses this request. No Face ID needed.")
 
                     if approvable {
                         Button {
-                            approve()
+                            decide(.approve)
                         } label: {
                             Label("Approve", systemImage: "faceid")
-                                .font(.headline)
+                                .font(Theme.label)
+                                .foregroundStyle(Theme.paper)
                                 .frame(maxWidth: .infinity, minHeight: 56)
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(Theme.approve)
-                        .disabled(busy)
+                        .tint(Theme.blue)
+                        .disabled(deciding)
                         .accessibilityHint("Approves with \(ApprovalKey.biometryName)")
                     }
                 }
@@ -241,60 +240,64 @@ struct RequestSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .padding(.bottom, 8)
-        .background(.regularMaterial)
+        .background {
+            Rectangle().fill(.regularMaterial)
+                .overlay(Theme.ink.opacity(0.35))
+                .ignoresSafeArea(edges: .bottom)
+        }
     }
 
     private var approvable: Bool {
-        if case .unknown = request.kind { return false }
-        return true
+        switch request.kind {
+        case .credential(let display): display.extra.isEmpty
+        case .pair: true
+        case .unknown: false
+        }
     }
 
     @ViewBuilder
     private var statusLine: some View {
         switch phase {
         case .checking:
-            ProgressView("Checking the request…").font(.callout)
+            ProgressView("Checking the request…").font(Theme.body)
         case .biometry:
-            Label("Confirm with \(ApprovalKey.biometryName)", systemImage: "faceid").font(.callout)
+            Label("Confirm with \(ApprovalKey.biometryName)", systemImage: "faceid").font(Theme.body)
         case .sending:
-            ProgressView("Sending your approval…").font(.callout)
+            ProgressView("Sending your approval…").font(Theme.body)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.callout)
-                .foregroundStyle(Theme.deny)
+                .font(Theme.body)
+                .foregroundStyle(Theme.paper)
                 .fixedSize(horizontal: false, vertical: true)
         default:
-            if let denyError {
-                Label(denyError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(Theme.deny)
+            if decision == .deny && !result { ProgressView("Sending your denial…").font(Theme.body) }
+        }
+    }
+
+    private func decide(_ choice: Decision) {
+        guard !deciding, !result, choice == .deny || approvable,
+              model.beginReview(of: item) else { return }
+        decision = choice
+        phase = choice == .approve ? .checking : .idle
+        Task {
+            defer {
+                model.endReview()
+                decision = nil
+                if result { model.closeReview() }
             }
-        }
-    }
-
-    private func approve() {
-        guard !busy, !ended else { return }
-        Task {
-            await model.approve(item) { p in phase = p }
-            if phase == .approved { await closeSoon() }
-        }
-    }
-
-    private func deny() {
-        guard !busy else { return }
-        Task {
-            if let err = await model.deny(item) {
-                denyError = err
+            if choice == .approve {
+                await model.approve(item) { phase = $0 }
+                if case .failed(let message) = phase { phase = .failed("Not approved: \(message)") }
+            } else if let message = await model.deny(item) {
+                phase = .failed("Not denied: \(message)")
             } else {
                 phase = .denied
-                await closeSoon()
+            }
+            if result {
+                // Keep the original confirmation visible before returning to the request list.
+                try? await Task.sleep(for: .milliseconds(1300))
             }
         }
-    }
-
-    private func closeSoon() async {
-        try? await Task.sleep(nanoseconds: 1_300_000_000)
-        dismiss()
     }
 
     private func sentence(_ s: String) -> String {
@@ -309,24 +312,19 @@ extension ApprovalPhase {
     }
 }
 
-/// The big checkmark / cross after a decision.
 struct ResultOverlay: View {
     let approved: Bool
-    @State private var shown = false
 
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: approved ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.system(size: 96, weight: .semibold))
-                .foregroundStyle(.white, approved ? Theme.approve : Theme.deny)
-                .symbolEffect(.bounce, value: shown)
+                .foregroundStyle(approved ? Theme.paper : Theme.ink, approved ? Theme.blue : Theme.paper)
             Text(approved ? "Approved" : "Denied")
-                .font(.title.weight(.bold))
-                .fontDesign(.rounded)
+                .font(Theme.heading(30, relativeTo: .title))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial)
-        .onAppear { shown = true }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
     }
