@@ -307,6 +307,26 @@ async function runAdmin(args: string[]): Promise<void> {
         sessionsUnkeep(cmd, out);
         return;
       }
+      case 'guard-install': {
+        const { guardInstall } = await import('./guard.ts');
+        await guardInstall(cmd, out);
+        return;
+      }
+      case 'guard-enable': {
+        const { guardEnable } = await import('./guard.ts');
+        guardEnable(cmd, out);
+        return;
+      }
+      case 'guard-disable': {
+        const { guardDisable } = await import('./guard.ts');
+        guardDisable(cmd, out);
+        return;
+      }
+      case 'guard-status': {
+        const { guardStatus } = await import('./guard.ts');
+        guardStatus(cmd, out);
+        return;
+      }
       case 'password-source-trust':
       case 'password-source-add':
       case 'password-source-remove':

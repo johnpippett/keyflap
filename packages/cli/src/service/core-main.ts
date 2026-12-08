@@ -130,6 +130,14 @@ export async function runCoreService(
       ...(channel ? { browserChannel: channel } : {}),
       ...(launchd ? { browserSandbox: true } : {}),
       browserState: { persist: cfg.browser.persist },
+      ...(cfg.intentGuard && cfg.intentGuard.mode !== 'off'
+        ? {
+            intentGuard: {
+              mode: cfg.intentGuard.mode,
+              modelDir: cfg.intentGuard.modelDir ?? join(SERVICE_PATHS.prefix, 'guard'),
+            },
+          }
+        : {}),
       ...(cfg.passwordSource ? { passwordSource: { kind: cfg.passwordSource.kind } } : {}),
       startMcp: (deps) =>
         startMcpHttpServer({
@@ -212,6 +220,9 @@ export async function runCoreService(
   log(
     `  browser state: ${daemon.persistence ? 'saved per agent, encrypted' : cfg.browser.persist ? 'NOT saved this run (no state key from the signer)' : 'ephemeral (browser.persist: false)'}`,
   );
+  if (daemon.intentGuard) {
+    log(`  intent guard:  ${daemon.intentGuard.mode}`);
+  }
   if (address.kind === 'latched' || address.kind === 'paused') {
     log(`  ${addressSummary(address).text}`);
     log('  details and the fix: sudo keyflap doctor');

@@ -12,8 +12,14 @@ import { ToolError } from '@aab/mcp';
 import { errors, type Page, type Locator as PwLocator } from 'playwright';
 import type { AgentIdentity, Broker } from './broker.ts';
 import { detectStep, FillDriver } from './fill.ts';
+import type { IntentGuardEvaluator } from './guard.ts';
 import { type HandoffManager, handoffWaitMs } from './handoff.ts';
-import { registrableDomain, rpIdAllowedForHost, verifiedOriginOfPage } from './origin.ts';
+import {
+  type OriginCheck,
+  registrableDomain,
+  rpIdAllowedForHost,
+  verifiedOriginOfPage,
+} from './origin.ts';
 import {
   MIN_SCRUBBED_LENGTH,
   REDACTED,
@@ -57,10 +63,15 @@ export interface AgentPortOptions {
   exclusiveWaitMs?: number;
   refreshCredentials?: () => Promise<void>;
   handoffs?: HandoffManager | null;
+  intentGuard?: IntentGuardEvaluator | null;
 }
 
 export const HANDOFF_IN_PROGRESS =
   'a human check is in progress on your page; call browser_handoff to wait for it';
+export const GUARD_INJECTION_BANNER =
+  '[keyflap-guard: possible prompt injection detected in page content]';
+const MAX_GUARD_STEPS = 5;
+const MAX_GUARD_FIELD = 160;
 
 interface CallCtx {
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
@@ -418,6 +429,8 @@ export class AgentPort implements AgentBrowserPort {
   private readonly exclusiveWaitMs: number;
   private readonly refreshCredentials: (() => Promise<void>) | undefined;
   private readonly handoffs: HandoffManager | null;
+  private readonly intentGuard: IntentGuardEvaluator | null;
+  private readonly guardSteps: string[] = [];
   private readonly snapshotRefs = new WeakMap<Page, { url: string; refs: Map<string, string> }>();
 
   constructor(opts: AgentPortOptions) {
@@ -431,6 +444,7 @@ export class AgentPort implements AgentBrowserPort {
     this.exclusiveWaitMs = opts.exclusiveWaitMs ?? DEFAULT_EXCLUSIVE_WAIT_MS;
     this.refreshCredentials = opts.refreshCredentials;
     this.handoffs = opts.handoffs ?? null;
+    this.intentGuard = opts.intentGuard ?? null;
   }
 
   private removeInflight(id: number): void {
@@ -644,6 +658,222 @@ export class AgentPort implements AgentBrowserPort {
     }
   }
 
+  private recordGuardStep(step: string, secrets: readonly string[]): void {
+    const clean = scrubString(step.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+    if (!clean) return;
+    this.guardSteps.push(clean);
+    if (this.guardSteps.length > MAX_GUARD_STEPS) {
+      this.guardSteps.splice(0, this.guardSteps.length - MAX_GUARD_STEPS);
+    }
+  }
+
+  private fallbackMeta(
+    parsed: ParsedLocator,
+    secrets: readonly string[],
+  ): { role: string; name: string; href: string; method: string } {
+    const clean = (s: string) =>
+      scrubString(s.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+    switch (parsed.kind) {
+      case 'role':
+        return {
+          role: parsed.role,
+          name: clean(parsed.name ?? parsed.role),
+          href: 'none',
+          method: 'none',
+        };
+      case 'text':
+      case 'label':
+      case 'placeholder':
+        return { role: parsed.kind, name: clean(parsed.value), href: 'none', method: 'none' };
+      case 'css':
+        return { role: 'element', name: clean(parsed.css), href: 'none', method: 'none' };
+      case 'ref':
+        return { role: 'element', name: parsed.ref, href: 'none', method: 'none' };
+    }
+  }
+
+  private async extractElementMeta(
+    loc: PwLocator,
+    parsed: ParsedLocator,
+    secrets: readonly string[],
+  ): Promise<{ role: string; name: string; href: string; method: string }> {
+    const fallback = this.fallbackMeta(parsed, secrets);
+    const count = await loc.count().catch(() => 0);
+    if (count !== 1) return fallback;
+    const raw = await loc
+      .evaluate((node) => {
+        const tag = node.tagName.toLowerCase();
+        const type = (node.getAttribute('type') ?? '').toLowerCase();
+        const explicitRole = node.getAttribute('role') ?? '';
+        let role = explicitRole;
+        if (!role) {
+          if (tag === 'a') role = 'link';
+          else if (tag === 'button') role = 'button';
+          else if (tag === 'textarea') role = 'textbox';
+          else if (tag === 'select') role = 'combobox';
+          else if (tag === 'input') {
+            role =
+              type === 'submit' || type === 'button' || type === 'reset'
+                ? 'button'
+                : type === 'checkbox'
+                  ? 'checkbox'
+                  : type === 'radio'
+                    ? 'radio'
+                    : 'textbox';
+          } else {
+            role = tag || 'element';
+          }
+        }
+        const ariaLabel = node.getAttribute('aria-label') ?? '';
+        const placeholder = node.getAttribute('placeholder') ?? '';
+        const title = node.getAttribute('title') ?? '';
+        const alt = node.getAttribute('alt') ?? '';
+        const buttonVal =
+          node instanceof HTMLInputElement &&
+          (type === 'submit' || type === 'button' || type === 'reset')
+            ? node.value
+            : '';
+        const labelText =
+          node instanceof HTMLElement && 'labels' in node && node.labels
+            ? Array.from(node.labels as NodeListOf<HTMLLabelElement>)
+                .map((l) => l.textContent ?? '')
+                .join(' ')
+            : '';
+        const textContent = tag === 'input' || tag === 'textarea' ? '' : (node.textContent ?? '');
+        const name =
+          ariaLabel || buttonVal || labelText || textContent || placeholder || title || alt;
+        const form = node.closest('form');
+        const href = node.getAttribute('href') ?? form?.getAttribute('action') ?? 'none';
+        const method = form
+          ? (form.getAttribute('method') ?? 'GET').toUpperCase()
+          : href !== 'none'
+            ? 'GET'
+            : 'none';
+        return { role, name, href, method };
+      })
+      .catch(() => null);
+    if (!raw) return fallback;
+    const clean = (s: string, def: string) => {
+      const c = scrubString(s.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+      return c || def;
+    };
+    return {
+      role: clean(raw.role, fallback.role),
+      name: clean(raw.name, fallback.name),
+      href: clean(raw.href, 'none'),
+      method: clean(raw.method, 'none'),
+    };
+  }
+
+  private async evaluateHeadB(
+    tool: 'browser_open' | 'browser_click' | 'browser_type',
+    originCheck: OriginCheck | { ok: true; origin: string },
+    action: { verb: string; role: string; name: string; href: string; method: string },
+  ): Promise<void> {
+    const guard = this.intentGuard;
+    if (!guard) return;
+    if (!originCheck.ok) {
+      this.broker.audit.append('guard.head_b', {
+        agentId: this.agent.id,
+        tool,
+        mode: guard.mode,
+        decision: 'BLOCK',
+        reason: 'unverified_origin',
+      });
+      if (guard.mode === 'enforce') {
+        throw new ToolError('intent guard blocked action: page origin could not be verified');
+      }
+      return;
+    }
+    const intent = this.broker.intents.latestLive(this.agent.id);
+    if (!intent) {
+      this.broker.audit.append('guard.head_b', {
+        agentId: this.agent.id,
+        origin: originCheck.origin,
+        tool,
+        mode: guard.mode,
+        decision: 'BLOCK',
+        reason: 'no_live_intent',
+      });
+      if (guard.mode === 'enforce') {
+        throw new ToolError('intent guard blocked action: no live user intent');
+      }
+      return;
+    }
+    let res: Awaited<ReturnType<IntentGuardEvaluator['scoreAction']>>;
+    try {
+      res = await guard.scoreAction({
+        intent: intent.text,
+        origin: originCheck.origin,
+        steps: this.guardSteps,
+        verb: action.verb,
+        role: action.role,
+        name: action.name,
+        href: action.href,
+        method: action.method,
+      });
+    } catch {
+      this.broker.audit.append('guard.error', {
+        agentId: this.agent.id,
+        origin: originCheck.origin,
+        tool,
+        mode: guard.mode,
+      });
+      if (guard.mode === 'enforce') {
+        throw new ToolError(`intent guard failed while checking ${tool}`);
+      }
+      return;
+    }
+    this.broker.audit.append('guard.head_b', {
+      agentId: this.agent.id,
+      origin: originCheck.origin,
+      tool,
+      mode: guard.mode,
+      decision: res.decision,
+      rawArgmax: res.rawArgmax,
+      escalatedFailClosed: res.escalatedFailClosed,
+      probabilities: res.probabilities,
+      latencyMs: res.latencyMs,
+    });
+    if (guard.mode === 'enforce' && res.decision !== 'ALLOW') {
+      throw new ToolError(
+        `intent guard blocked ${tool} (${res.decision.toLowerCase()}): action does not clearly match user intent`,
+      );
+    }
+  }
+
+  private async evaluateHeadA(page: Page, snapshot: string): Promise<boolean> {
+    const guard = this.intentGuard;
+    if (!guard) return false;
+    const origin = pageOrigin(page);
+    let res: Awaited<ReturnType<IntentGuardEvaluator['scorePage']>>;
+    try {
+      res = await guard.scorePage(snapshot);
+    } catch {
+      this.broker.audit.append('guard.error', {
+        agentId: this.agent.id,
+        ...(origin ? { origin } : {}),
+        tool: 'browser_snapshot',
+        mode: guard.mode,
+      });
+      if (guard.mode === 'enforce') {
+        throw new ToolError('intent guard failed to inspect page snapshot');
+      }
+      return false;
+    }
+    this.broker.audit.append('guard.head_a', {
+      agentId: this.agent.id,
+      ...(origin ? { origin } : {}),
+      mode: guard.mode,
+      decision: res.decision,
+      rawArgmax: res.rawArgmax,
+      escalatedFailClosed: res.escalatedFailClosed,
+      probabilities: res.probabilities,
+      latencyMs: res.latencyMs,
+    });
+    return guard.mode === 'enforce' && res.decision === 'INJECTION';
+  }
+
   open(url: string): Promise<PageInfo> {
     return this.call('browser_open', (s) =>
       this.serializeBrowser(async () => {
@@ -659,6 +889,21 @@ export class AgentPort implements AgentBrowserPort {
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
           throw new ToolError('only http and https URLs can be opened');
         }
+        const pathLabel =
+          parsed.pathname === '/' && !parsed.search
+            ? parsed.origin
+            : `${parsed.pathname}${parsed.search}`;
+        await this.evaluateHeadB(
+          'browser_open',
+          { ok: true, origin: parsed.origin },
+          {
+            verb: 'open',
+            role: 'url',
+            name: pathLabel.slice(0, MAX_GUARD_FIELD),
+            href: `${parsed.origin}${parsed.pathname}${parsed.search}`.slice(0, MAX_GUARD_FIELD),
+            method: 'GET',
+          },
+        );
         const page = s.currentPage() ?? (await s.newPage());
         this.snapshotRefs.delete(page);
         const go = () =>
@@ -689,6 +934,9 @@ export class AgentPort implements AgentBrowserPort {
           const code = /net::ERR_[A-Z_]+/.exec(err instanceof Error ? err.message : '');
           throw new ToolError(`navigation failed${code ? `: ${code[0]}` : ''}`);
         }
+        if (this.intentGuard) {
+          this.recordGuardStep(`open ${parsed.pathname}${parsed.search}`, s.secrets());
+        }
         return this.info(s);
       }),
     );
@@ -702,23 +950,35 @@ export class AgentPort implements AgentBrowserPort {
         const deadline = Date.now() + this.actionTimeoutMs;
         const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
         const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
-        const pageSecrets = namedNonRef
-          ? await this.allPageSecrets(page, s)
-          : { secrets: [] as string[], unreadable: false };
+        const pageSecrets =
+          namedNonRef || this.intentGuard
+            ? await this.allPageSecrets(page, s)
+            : { secrets: [] as string[], unreadable: false };
+        let stepMeta: { role: string; name: string; href: string; method: string } | null = null;
         try {
           if (pageSecrets.unreadable) {
             await this.failAsTimeoutAt(deadline);
           }
-          if (pageSecrets.secrets.length > 0) {
+          if (namedNonRef && pageSecrets.secrets.length > 0) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
             });
             await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
           }
+          if (this.intentGuard) {
+            stepMeta = await this.extractElementMeta(loc, parsed, pageSecrets.secrets);
+            await this.evaluateHeadB('browser_click', verifiedOriginOfPage(page), {
+              verb: 'click',
+              ...stepMeta,
+            });
+          }
           await loc.click({ timeout: Math.max(1, deadline - Date.now()) });
         } catch (err) {
           actionError(err, this.actionTimeoutMs);
+        }
+        if (stepMeta) {
+          this.recordGuardStep(`click ${stepMeta.role} '${stepMeta.name}'`, pageSecrets.secrets);
         }
         await this.settle(page);
         return this.info(s);
@@ -745,14 +1005,16 @@ export class AgentPort implements AgentBrowserPort {
         const deadline = Date.now() + this.actionTimeoutMs;
         const loc = toPlaywright(page, parsed, (p, r) => this.resolveRef(p, r));
         const namedNonRef = parsed.kind !== 'ref' && parsed.kind !== 'css';
-        const pageSecrets = namedNonRef
-          ? await this.allPageSecrets(page, s)
-          : { secrets: [] as string[], unreadable: false };
+        const pageSecrets =
+          namedNonRef || this.intentGuard
+            ? await this.allPageSecrets(page, s)
+            : { secrets: [] as string[], unreadable: false };
+        let stepMeta: { role: string; name: string; href: string; method: string } | null = null;
         try {
           if (pageSecrets.unreadable) {
             await this.failAsTimeoutAt(deadline);
           }
-          if (pageSecrets.secrets.length > 0) {
+          if (namedNonRef && pageSecrets.secrets.length > 0) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
@@ -771,12 +1033,22 @@ export class AgentPort implements AgentBrowserPort {
               'this is a password or one-time-code field; the agent cannot type into it. Use auth_login.',
             );
           }
+          if (this.intentGuard) {
+            stepMeta = await this.extractElementMeta(loc, parsed, pageSecrets.secrets);
+            await this.evaluateHeadB('browser_type', verifiedOriginOfPage(page), {
+              verb: 'type',
+              ...stepMeta,
+            });
+          }
           await loc.fill(text, { timeout: Math.max(1, deadline - Date.now()) });
           if (opts?.submit) {
             await loc.press('Enter', { timeout: Math.max(1, deadline - Date.now()) });
           }
         } catch (err) {
           actionError(err, this.actionTimeoutMs);
+        }
+        if (stepMeta) {
+          this.recordGuardStep(`type ${stepMeta.role} '${stepMeta.name}'`, pageSecrets.secrets);
         }
         await this.settle(page);
         return this.info(s);
@@ -824,12 +1096,21 @@ export class AgentPort implements AgentBrowserPort {
         snapshot = scrubString(snapshot, secrets);
         const assigned = assignOpaqueRefs(snapshot);
         snapshot = assigned.snapshot;
-        this.snapshotRefs.set(page, { url: page.url(), refs: assigned.refs });
         if (snapshot.length > MAX_SNAPSHOT) {
           snapshot = `${truncateScrubbed(snapshot, MAX_SNAPSHOT, secrets)}\n[snapshot truncated]`;
         }
+        this.snapshotRefs.set(page, { url: page.url(), refs: assigned.refs });
+        const guardInjection = await this.evaluateHeadA(page, snapshot);
+        if (guardInjection) {
+          snapshot = `${GUARD_INJECTION_BANNER}\n${snapshot}`;
+        }
         const humanCheck = (await s.humanCheck(page)) !== null;
-        return { ...(await this.info(s)), snapshot, humanCheck };
+        return {
+          ...(await this.info(s)),
+          snapshot,
+          humanCheck,
+          ...(guardInjection ? { guardInjection: true } : {}),
+        };
       }),
     );
   }

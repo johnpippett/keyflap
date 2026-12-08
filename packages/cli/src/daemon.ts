@@ -12,12 +12,19 @@ import {
   TerminalApprover,
   type TermStyle,
 } from '@aab/approver';
-import { type Daemon, type DaemonOptions, onePasswordEnv, startDaemon } from '@aab/core';
+import {
+  type Daemon,
+  type DaemonOptions,
+  type IntentGuardConfig,
+  onePasswordEnv,
+  startDaemon,
+} from '@aab/core';
 import { startMcpHttpServer } from '@aab/mcp';
 import type { AddressState } from '@aab/signer/approver-address';
 import { unixSocketPathProblem } from '@aab/signer/platform';
 import { addressWords, devAddressFixes, devApproverAddress } from './approver-address.ts';
 import type { PasswordSourceCli, PhoneApproverCli } from './args.ts';
+import { readDevGuardConfig } from './guard.ts';
 import { hasKeyFile, KeyFileError, unlockFromKeyFile } from './key-file.ts';
 import { type HiddenInput, readHiddenLine } from './passphrase.ts';
 import { realSystem, type System } from './setup/system.ts';
@@ -33,6 +40,7 @@ export interface DaemonCliOptions {
   passwordSource?: PasswordSourceCli | null;
   ephemeralBrowser?: boolean;
   passphrase?: string;
+  intentGuard?: IntentGuardConfig;
 }
 
 export const UNPROTECTED_BANNER = [
@@ -196,6 +204,10 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
         }
       : {}),
     ...(opts.ephemeralBrowser ? { browserState: { persist: false } } : {}),
+    ...(() => {
+      const ig = opts.intentGuard ?? readDevGuardConfig(opts.dataDir);
+      return ig.mode !== 'off' ? { intentGuard: ig } : {};
+    })(),
     onSignerLog: (line) => log(line),
     startMcp: (deps) =>
       startMcpHttpServer({
@@ -263,6 +275,9 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
       ? `  ${st.dim('no agents yet: run `keyflap agent add <name>` in another terminal')}`
       : `  ${label('agents:       ')} ${active.map((a) => a.name).join(', ')}`,
   );
+  if (daemon.intentGuard) {
+    log(`  ${label('intent guard: ')} ${daemon.intentGuard.mode}`);
+  }
   log(st.dim(simple ? simpleStopHint(process.getuid?.() ?? -1, homedir()) : 'Ctrl-C to stop.'));
   return { ...daemon, stop };
 }

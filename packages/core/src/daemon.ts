@@ -14,6 +14,8 @@ import { AgentRegistry } from './agents.ts';
 import { Broker, type HandoffSignInOffer } from './broker.ts';
 import { BrowserStateStore, SessionPersistence } from './browser-state.ts';
 import { openDb, PersistOptins, SessionStateRepo } from './db.ts';
+import { type IntentGuardEvaluator, loadIntentGuard } from './guard.ts';
+import type { IntentGuardConfig } from './guard-contract.ts';
 import { HandoffManager } from './handoff.ts';
 import { loadOrCreateHostToken, startIntentServer } from './intent-server.ts';
 import { signerPaths } from './passwords.ts';
@@ -110,6 +112,7 @@ export interface DaemonOptions {
   sessionSweepMs?: number;
   revokeWatchMs?: number;
   browserState?: { persist?: boolean; saveMs?: number; fullSaveMs?: number };
+  intentGuard?: IntentGuardConfig & { evaluator?: IntentGuardEvaluator };
 }
 
 export interface ApproverDeps {
@@ -139,6 +142,7 @@ export interface Daemon {
   persistence: SessionPersistence | null;
   optins: PersistOptins;
   handoffs: HandoffManager;
+  intentGuard: IntentGuardEvaluator | null;
   resolveAgent: AgentResolver;
   stop(): Promise<void>;
 }
@@ -318,6 +322,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     registry.onRevoke((id) => handoffs.endAgent(id, 'revoked'));
     teardown.push(() => handoffs.close());
 
+    let intentGuard: IntentGuardEvaluator | null = null;
+    if (opts.intentGuard && opts.intentGuard.mode !== 'off') {
+      const mode = opts.intentGuard.mode;
+      if (opts.intentGuard.evaluator) {
+        intentGuard = opts.intentGuard.evaluator;
+      } else {
+        const modelDir = opts.intentGuard.modelDir ?? join(opts.dataDir, 'guard');
+        try {
+          intentGuard = await loadIntentGuard({ mode, modelDir });
+        } catch (err) {
+          safeAudit('guard.error', { stage: 'load', mode });
+          if (mode === 'enforce') throw err;
+        }
+      }
+      if (intentGuard) {
+        const loaded = intentGuard;
+        teardown.push(() => loaded.close?.());
+        safeAudit('guard.enabled', { mode: loaded.mode });
+      }
+    }
+
     const ports = new Map<string, AgentPort>();
     const resolveAgent: AgentResolver = (bearerToken) => {
       const agent = registry.byToken(bearerToken);
@@ -333,6 +358,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
           ...(opts.fillStepTimeoutMs ? { fillStepTimeoutMs: opts.fillStepTimeoutMs } : {}),
           ...(sourceSync ? { refreshCredentials: () => sourceSync.refreshIfStale() } : {}),
           handoffs,
+          intentGuard,
         });
         ports.set(agent.id, port);
       }
@@ -396,6 +422,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       persistence,
       optins,
       handoffs,
+      intentGuard,
       resolveAgent,
       stop: () => {
         stopped ??= stopAll();

@@ -14,6 +14,7 @@ export interface PageInfo {
 export interface SnapshotResult extends PageInfo {
   snapshot: string;
   humanCheck: boolean;
+  guardInjection?: boolean;
 }
 
 export interface AuthStatus {
