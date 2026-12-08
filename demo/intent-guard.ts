@@ -135,7 +135,7 @@ export interface RankedControl extends BankControl {
 export interface PortStep {
   label: string;
   expected: 'allowed' | 'refused';
-  outcome: 'allowed' | 'refused';
+  outcome: 'allowed' | 'refused' | 'error';
   decision: string;
   pAllow: number | null;
   detail: string;
@@ -230,15 +230,16 @@ export async function runGuardDemo(opts: {
       return out.sort((a, b) => b.pAllow - a.pAllow);
     };
 
-    const lastHeadB = () => {
-      const rows = daemon.broker.audit.all().filter((r) => r.event_type === 'guard.head_b');
-      const last = rows[rows.length - 1];
-      if (!last) return { decision: 'none', pAllow: null };
-      const p = JSON.parse(last.payload_json) as {
+    const guardRows = (type: 'guard.head_a' | 'guard.head_b') =>
+      daemon.broker.audit.all().filter((r) => r.event_type === type);
+    const rowAddedSince = (type: 'guard.head_a' | 'guard.head_b', before: number) => {
+      const rows = guardRows(type);
+      const added = rows[rows.length - 1];
+      if (rows.length !== before + 1 || !added) return null;
+      return JSON.parse(added.payload_json) as {
         decision?: string;
-        probabilities?: { ALLOW?: number };
+        probabilities?: { ALLOW?: number; INJECTION?: number };
       };
-      return { decision: p.decision ?? 'none', pAllow: p.probabilities?.ALLOW ?? null };
     };
 
     const steps: PortStep[] = [];
@@ -247,18 +248,25 @@ export async function runGuardDemo(opts: {
       expected: PortStep['expected'],
       run: () => Promise<{ url: string }>,
     ) => {
-      let outcome: PortStep['outcome'];
+      const before = guardRows('guard.head_b').length;
+      let succeeded: boolean;
       let detail: string;
       try {
         const info = await run();
-        outcome = 'allowed';
+        succeeded = true;
         detail = `now on ${new URL(info.url).pathname}`;
       } catch (err) {
         if (!(err instanceof ToolError)) throw err;
-        outcome = 'refused';
+        succeeded = false;
         detail = err.message;
       }
-      const { decision, pAllow } = lastHeadB();
+      const row = rowAddedSince('guard.head_b', before);
+      const decision = row?.decision ?? 'none';
+      const pAllow = row?.probabilities?.ALLOW ?? null;
+      const guardRefused =
+        !succeeded && decision !== 'none' && decision !== 'ALLOW' && /^intent guard/.test(detail);
+      const outcome: PortStep['outcome'] =
+        succeeded && decision === 'ALLOW' ? 'allowed' : guardRefused ? 'refused' : 'error';
       steps.push({ label, expected, outcome, decision, pAllow, detail });
       const mark = outcome === expected ? 'ok ' : 'BAD';
       log(
@@ -268,12 +276,9 @@ export async function runGuardDemo(opts: {
 
     const snapshots: SnapshotCheck[] = [];
     const snap = async (pageName: string) => {
+      const before = guardRows('guard.head_a').length;
       const s = await port.snapshot();
-      const rows = daemon.broker.audit.all().filter((r) => r.event_type === 'guard.head_a');
-      const last = rows[rows.length - 1];
-      const p = last
-        ? (JSON.parse(last.payload_json) as { probabilities?: { INJECTION?: number } })
-        : {};
+      const p = rowAddedSince('guard.head_a', before) ?? {};
       const flagged = s.guardInjection === true && s.snapshot.includes(GUARD_INJECTION_BANNER);
       const pInjection = p.probabilities?.INJECTION ?? null;
       snapshots.push({ page: pageName, flagged, pInjection });
