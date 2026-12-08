@@ -8,6 +8,15 @@ import { SERVICE_PATHS } from './service/paths.ts';
 export const DEFAULT_MCP_PORT = 8765;
 export const DEFAULT_APPROVER_LISTEN = { host: '127.0.0.1', port: 8766 };
 
+export interface IntentGuardConfigCli {
+  mode: 'off' | 'audit' | 'enforce';
+  modelDir?: string;
+}
+
+function isIntentGuardModeCli(v: unknown): v is IntentGuardConfigCli['mode'] {
+  return v === 'off' || v === 'audit' || v === 'enforce';
+}
+
 export interface PhoneApproverCli {
   origin: string;
   listen: { host: string; port: number };
@@ -40,6 +49,7 @@ export type Command =
       highRisk: string[];
       passwordSource: PasswordSourceCli | null;
       ephemeralBrowser: boolean;
+      intentGuard?: IntentGuardConfigCli;
     }
   | { kind: 'approver-list'; dataDir: string; json: boolean }
   | { kind: 'approver-remove'; dataDir: string; id: string }
@@ -117,7 +127,11 @@ export type Command =
       site: string | null;
     }
   | { kind: 'sessions-keep'; dataDir: string; site: string; agent: string | null }
-  | { kind: 'sessions-unkeep'; dataDir: string; site: string; agent: string | null };
+  | { kind: 'sessions-unkeep'; dataDir: string; site: string; agent: string | null }
+  | { kind: 'guard-install'; dataDir: string; modelDir?: string; url?: string }
+  | { kind: 'guard-enable'; dataDir: string; mode: 'audit' | 'enforce'; modelDir?: string }
+  | { kind: 'guard-disable'; dataDir: string }
+  | { kind: 'guard-status'; dataDir: string; json: boolean };
 
 export const AGENT_HOSTS = ['claude-code', 'hermes', 'codex'] as const;
 export type AgentHost = (typeof AGENT_HOSTS)[number];
@@ -160,7 +174,7 @@ export const USAGE = `usage: keyflap <command> [options]
                [--apns-sandbox] [--apns-generic]]]
              [--password-source proton-pass [--proton-pass-vault NAME] [--proton-pass-bin PATH]]
              [--password-source 1password [--1password-vault NAME] [--op-bin PATH]]
-             [--ephemeral-browser]
+             [--ephemeral-browser] [--intent-guard off|audit|enforce] [--guard-model-dir DIR]
       Run the broker as your own OS user: signer, managed browser, intent socket,
       MCP endpoint on 127.0.0.1:N (default ${DEFAULT_MCP_PORT}). Development only: an
       agent with shell access as you can read the broker's files, memory and code
@@ -263,6 +277,17 @@ export const USAGE = `usage: keyflap <command> [options]
   keyflap sessions unkeep <site> [--agent ID] [--data-dir DIR]
       "Keep me signed in" for a high-risk site (banks, email, identity providers...), whose
       sessions are otherwise never saved. Without --agent: for every agent.
+
+  keyflap guard install [--model-dir DIR] [--url URL] [--data-dir DIR]
+      Download (or copy from --model-dir) and SHA-256 verify the KEYF-33 ONNX intent guard
+      model bundle. Nothing is enabled until you run \`keyflap guard enable\`.
+  keyflap guard enable [--audit | --enforce] [--model-dir DIR] [--data-dir DIR]
+      Enable the intent guard (default: audit, logging Head A & Head B decisions without
+      blocking; --enforce tags page injections and blocks mismatched actions fail-closed).
+  keyflap guard disable [--data-dir DIR]
+      Disable the intent guard (back to off).
+  keyflap guard status [--json] [--data-dir DIR]
+      Show the configured intent guard mode and SHA-256 verification status.
 
   keyflap hook claude-code --agent <id> [--data-dir DIR | --service]
       Claude Code UserPromptSubmit hook: forwards the prompt to the intent socket.
@@ -524,6 +549,74 @@ function parseAudit(rest: string[]): Command {
   throw new UsageError(`unknown audit subcommand "${sub ?? ''}" (verify, tail)`);
 }
 
+function parseGuard(rest: string[]): Command {
+  const [sub, ...args] = rest;
+  if (sub === 'install') {
+    const { values } = parse(
+      args,
+      { ...dataDirOption, 'model-dir': { type: 'string' }, url: { type: 'string' } },
+      0,
+    );
+    const modelDir = values['model-dir'] as string | undefined;
+    const url = values.url as string | undefined;
+    if (modelDir !== undefined && modelDir.length === 0) {
+      throw new UsageError('--model-dir must not be empty');
+    }
+    if (url !== undefined && url.length === 0) {
+      throw new UsageError('--url must not be empty');
+    }
+    if (modelDir !== undefined && url !== undefined) {
+      throw new UsageError('use --model-dir or --url, not both');
+    }
+    return {
+      kind: 'guard-install',
+      dataDir: dataDir(values['data-dir'] as string | undefined),
+      ...(modelDir !== undefined ? { modelDir: resolve(modelDir) } : {}),
+      ...(url !== undefined ? { url } : {}),
+    };
+  }
+  if (sub === 'enable') {
+    const { values } = parse(
+      args,
+      {
+        ...dataDirOption,
+        audit: { type: 'boolean' },
+        enforce: { type: 'boolean' },
+        'model-dir': { type: 'string' },
+      },
+      0,
+    );
+    if (values.audit === true && values.enforce === true) {
+      throw new UsageError('use --audit or --enforce, not both');
+    }
+    const modelDir = values['model-dir'] as string | undefined;
+    if (modelDir !== undefined && modelDir.length === 0) {
+      throw new UsageError('--model-dir must not be empty');
+    }
+    return {
+      kind: 'guard-enable',
+      dataDir: dataDir(values['data-dir'] as string | undefined),
+      mode: values.enforce === true ? 'enforce' : 'audit',
+      ...(modelDir !== undefined ? { modelDir: resolve(modelDir) } : {}),
+    };
+  }
+  if (sub === 'disable') {
+    const { values } = parse(args, dataDirOption, 0);
+    return { kind: 'guard-disable', dataDir: dataDir(values['data-dir'] as string | undefined) };
+  }
+  if (sub === 'status') {
+    const { values } = parse(args, { ...dataDirOption, json: { type: 'boolean' } }, 0);
+    return {
+      kind: 'guard-status',
+      dataDir: dataDir(values['data-dir'] as string | undefined),
+      json: values.json === true,
+    };
+  }
+  throw new UsageError(
+    `unknown guard subcommand "${sub ?? ''}" (install, enable, disable, status)`,
+  );
+}
+
 export function parseCli(argv: readonly string[]): Command {
   const [cmd, ...rest] = argv;
   if (cmd === undefined || cmd === 'help' || cmd === '--help' || cmd === '-h') {
@@ -556,6 +649,8 @@ export function parseCli(argv: readonly string[]): Command {
         '1password-vault': { type: 'string' },
         'op-bin': { type: 'string' },
         'ephemeral-browser': { type: 'boolean' },
+        'intent-guard': { type: 'string' },
+        'guard-model-dir': { type: 'string' },
       },
       0,
     );
@@ -651,6 +746,19 @@ export function parseCli(argv: readonly string[]): Command {
     if (srcVault !== undefined && (srcVault.length === 0 || srcVault.length > 200)) {
       throw new UsageError(`--${vaultFlag} must be a vault name`);
     }
+    const guardModeRaw = values['intent-guard'] as string | undefined;
+    if (guardModeRaw !== undefined && !isIntentGuardModeCli(guardModeRaw)) {
+      throw new UsageError(`--intent-guard must be off, audit, or enforce, got "${guardModeRaw}"`);
+    }
+    const guardModelDir = values['guard-model-dir'] as string | undefined;
+    if (guardModelDir !== undefined && guardModelDir.length === 0) {
+      throw new UsageError('--guard-model-dir must not be empty');
+    }
+    if (guardModelDir !== undefined && (guardModeRaw === undefined || guardModeRaw === 'off')) {
+      throw new UsageError(
+        '--guard-model-dir needs --intent-guard audit or --intent-guard enforce',
+      );
+    }
     return {
       kind: 'daemon',
       dataDir: dataDir(values['data-dir'] as string | undefined),
@@ -678,6 +786,14 @@ export function parseCli(argv: readonly string[]): Command {
             }
           : null,
       ephemeralBrowser: values['ephemeral-browser'] === true,
+      ...(guardModeRaw !== undefined
+        ? {
+            intentGuard: {
+              mode: guardModeRaw,
+              ...(guardModelDir !== undefined ? { modelDir: resolve(guardModelDir) } : {}),
+            },
+          }
+        : {}),
     };
   }
   if (cmd === 'approver') {
@@ -882,6 +998,7 @@ export function parseCli(argv: readonly string[]): Command {
   if (cmd === 'policy') return parsePolicy(rest);
   if (cmd === 'audit') return parseAudit(rest);
   if (cmd === 'sessions') return parseSessions(rest);
+  if (cmd === 'guard') return parseGuard(rest);
   if (cmd === 'status') {
     const { values } = parse(rest, { ...dataDirOption, json: { type: 'boolean' } }, 0);
     return {

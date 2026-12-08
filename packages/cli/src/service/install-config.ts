@@ -1,11 +1,16 @@
-import { renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { TAILSCALE_TOOL } from '@aab/signer/approver-address';
 import { localApiDirProblem } from '@aab/signer/tailscale-localapi';
 import { checkTool, isSha256, OP_TOOL, PASS_CLI_TOOL, type ToolSpec } from '@aab/sources';
-import { buildServiceConfigs, type InstallOptions } from './config.ts';
+import {
+  buildServiceConfigs,
+  type InstallOptions,
+  type IntentGuardServiceConfig,
+  parseIntentGuardConfig,
+} from './config.ts';
 import { servicePaths } from './paths.ts';
 
 export function trustedToolSha256(
@@ -55,6 +60,19 @@ function writeAtomic(path: string, text: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, text, { mode: 0o644, flag: 'wx' });
   renameSync(tmp, path);
+}
+
+function existingIntentGuard(corePath: string): IntentGuardServiceConfig | undefined {
+  if (!existsSync(corePath)) return undefined;
+  try {
+    const raw = JSON.parse(readFileSync(corePath, 'utf8')) as unknown;
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+    const ig = (raw as Record<string, unknown>).intentGuard;
+    if (ig === undefined || ig === null) return undefined;
+    return parseIntentGuardConfig(ig);
+  } catch {
+    return undefined;
+  }
 }
 
 export function installConfig(
@@ -164,8 +182,13 @@ export function installConfig(
       ? { tailscaleLocalApi: rootOnlyDir(values['tailscale-localapi']) }
       : {}),
   };
-  const { core, signer, approver } = buildServiceConfigs(options, servicePaths(platform), platform);
   const corePath = join(outDir, 'core.json');
+  const keptIntentGuard = existingIntentGuard(corePath);
+  const { core, signer, approver } = buildServiceConfigs(
+    { ...options, ...(keptIntentGuard ? { intentGuard: keptIntentGuard } : {}) },
+    servicePaths(platform),
+    platform,
+  );
   const signerPath = join(outDir, 'signer.json');
   writeAtomic(corePath, `${JSON.stringify(core, null, 2)}\n`);
   const approverPath = join(outDir, 'approver.json');

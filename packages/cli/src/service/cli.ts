@@ -479,6 +479,26 @@ export async function runServiceCommand(
       );
       return;
     }
+    case 'guard-install': {
+      const { serviceGuardInstall } = await import('../guard.ts');
+      await serviceGuardInstall({ ...cmd, paths, sys }, out);
+      return;
+    }
+    case 'guard-enable': {
+      const { serviceGuardEnable } = await import('../guard.ts');
+      await serviceGuardEnable({ ...cmd, paths, m, sys }, out);
+      return;
+    }
+    case 'guard-disable': {
+      const { serviceGuardDisable } = await import('../guard.ts');
+      await serviceGuardDisable({ paths, m, sys }, out);
+      return;
+    }
+    case 'guard-status': {
+      const { serviceGuardStatus } = await import('../guard.ts');
+      serviceGuardStatus({ json: cmd.json, paths, sys }, out);
+      return;
+    }
     case 'help':
     case 'hook-claude-code':
     case 'hook-codex':

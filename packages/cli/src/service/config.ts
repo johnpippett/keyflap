@@ -4,6 +4,29 @@ import { isTailnetOrigin, listenTarget } from '../approver-address.ts';
 import { approverOrigin, listenAddress, UsageError } from '../args.ts';
 import { SERVICE_PATHS, type ServicePaths } from './paths.ts';
 
+export interface IntentGuardServiceConfig {
+  mode: 'off' | 'audit' | 'enforce';
+  modelDir?: string;
+}
+
+function isIntentGuardMode(v: unknown): v is IntentGuardServiceConfig['mode'] {
+  return v === 'off' || v === 'audit' || v === 'enforce';
+}
+
+export function parseIntentGuardConfig(v: unknown): IntentGuardServiceConfig {
+  const ig = obj(v, 'intentGuard');
+  only(ig, ['mode', 'modelDir'], 'intentGuard');
+  if (!isIntentGuardMode(ig.mode)) {
+    throw new ConfigError('intentGuard.mode must be off, audit, or enforce');
+  }
+  return {
+    mode: ig.mode,
+    ...(ig.modelDir !== undefined
+      ? { modelDir: absPath(ig.modelDir, 'intentGuard.modelDir') }
+      : {}),
+  };
+}
+
 export interface CoreServiceConfig {
   dataDir: string;
   signerSocket: string;
@@ -25,6 +48,7 @@ export interface CoreServiceConfig {
   ) & {
     persist: boolean;
   };
+  intentGuard?: IntentGuardServiceConfig;
 }
 
 export interface ApnsServiceConfig {
@@ -133,6 +157,7 @@ export function parseCoreConfig(
       'highRisk',
       'passwordSource',
       'browser',
+      'intentGuard',
     ],
     'core config',
   );
@@ -211,6 +236,10 @@ export function parseCoreConfig(
     }
     passwordSource = { kind: ps.kind };
   }
+  let intentGuard: IntentGuardServiceConfig | undefined;
+  if (c.intentGuard !== undefined && c.intentGuard !== null) {
+    intentGuard = parseIntentGuardConfig(c.intentGuard);
+  }
   return {
     dataDir: absPath(c.dataDir, 'dataDir'),
     signerSocket: absPath(c.signerSocket, 'signerSocket'),
@@ -227,6 +256,7 @@ export function parseCoreConfig(
     highRisk: hr as string[],
     passwordSource,
     browser,
+    ...(intentGuard ? { intentGuard } : {}),
   };
 }
 
@@ -271,6 +301,7 @@ export interface InstallOptions {
   ephemeralBrowser?: boolean;
   xvfbDisplay?: number;
   apns?: ApnsServiceConfig;
+  intentGuard?: IntentGuardServiceConfig;
 }
 
 export function protonPassServiceEnv(paths: ServicePaths = SERVICE_PATHS): Record<string, string> {
@@ -350,6 +381,7 @@ export function buildServiceConfigs(
           ...(platform === 'darwin' ? { channel: 'chromium' } : {}),
           persist: o.ephemeralBrowser !== true,
         },
+    ...(o.intentGuard ? { intentGuard: o.intentGuard } : {}),
   };
   parseCoreConfig(JSON.stringify(core), platform);
   if (o.tailscaleBin !== undefined && o.tailscaleLocalApi !== undefined) {
