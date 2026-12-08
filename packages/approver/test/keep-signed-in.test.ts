@@ -205,25 +205,64 @@ describe('phone approver: /api/challenge with keepSignedIn', () => {
     await d;
   });
 
-  it('the iOS app never sees the offer (its statements can never carry it)', async () => {
+  it('the iOS app sees the offer and signs keepSignedIn only when chosen', async () => {
     const d = approver.request(strongReq());
     const st = await http('/api/native/state', {
       headers: { authorization: `Bearer ${nativeToken}` },
     });
     const p = (st.body.pending as { display: Record<string, unknown> }[])[0];
     expect(p?.display.verifiedOrigin).toBe('https://login.bank.example');
-    expect(p?.display).not.toHaveProperty('keepSignedInSite');
-    const ch = await http('/api/native/challenge', {
+    expect(p?.display.keepSignedInSite).toBe('bank.example');
+
+    const unticked = await http('/api/native/challenge', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${nativeToken}` },
+      body: { id: 'r1' },
+    });
+    expect(unticked.status).toBe(200);
+    expect((unticked.body.statement as Record<string, unknown>).keepSignedIn).toBeUndefined();
+
+    const ticked = await http('/api/native/challenge', {
       method: 'POST',
       headers: { authorization: `Bearer ${nativeToken}` },
       body: { id: 'r1', keepSignedIn: true },
     });
-    expect((ch.body.statement as Record<string, unknown>).keepSignedIn).toBeUndefined();
+    expect(ticked.status).toBe(200);
+    expect(ticked.body.statement).toMatchObject({
+      strong: true,
+      keepSignedIn: { site: 'bank.example' },
+    });
+
+    expect(
+      (
+        await http('/api/native/challenge', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${nativeToken}` },
+          body: { id: 'r1', keepSignedIn: 'yes' },
+        })
+      ).status,
+    ).toBe(400);
+
     await http('/api/decide', {
       method: 'POST',
       headers: { cookie },
       body: { id: 'r1', decision: 'deny' },
     });
     await d;
+
+    const { keepSignedInSite: _, ...noOffer } = strongReq().display;
+    const d2 = approver.request({ ...strongReq(), display: noOffer });
+    const refused = await http('/api/native/challenge', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${nativeToken}` },
+      body: { id: 'r1', keepSignedIn: true },
+    });
+    expect(refused).toEqual({ status: 400, body: { error: 'keep_not_offered' } });
+    await http('/api/decide', {
+      method: 'POST',
+      headers: { cookie },
+      body: { id: 'r1', decision: 'deny' },
+    });
+    await d2;
   });
 });

@@ -9,7 +9,7 @@ public struct ApprovalStatement: Equatable, Sendable {
     /// user must have seen everything their signature covers.
     public static let knownFields: Set<String> = [
         "v", "requestId", "kind", "verifiedOrigin", "rpId", "credentialId", "intentHash",
-        "clientDataHash", "userVerified", "issuedAt", "expiresAt", "strong", "grant",
+        "clientDataHash", "userVerified", "issuedAt", "expiresAt", "strong", "grant", "keepSignedIn",
     ]
 
     public let json: JSONValue
@@ -27,10 +27,20 @@ public struct ApprovalStatement: Equatable, Sendable {
     public let strong: Bool
     /// M5 `allow-for`: approving also authorizes this agent until `until`.
     public let grant: Grant?
+    /// High-risk persistent session opt-in for `site`.
+    public let keepSignedIn: KeepSignedIn?
 
     public struct Grant: Equatable, Sendable {
         public let agentId: String
         public let until: Int64
+    }
+
+    public struct KeepSignedIn: Equatable, Sendable {
+        public let site: String
+
+        public init(site: String) {
+            self.site = site
+        }
     }
 
     public init(json: JSONValue) throws {
@@ -76,6 +86,14 @@ public struct ApprovalStatement: Equatable, Sendable {
             else { throw StatementError.malformed("grant") }
             grant = Grant(agentId: agentId, until: until)
         default: throw StatementError.malformed("grant")
+        }
+        switch o["keepSignedIn"] {
+        case .none: keepSignedIn = nil
+        case .some(.object(let k)):
+            guard k.count == 1, let site = k["site"]?.stringValue, !site.isEmpty
+            else { throw StatementError.malformed("keepSignedIn") }
+            keepSignedIn = KeepSignedIn(site: site)
+        default: throw StatementError.malformed("keepSignedIn")
         }
     }
 
@@ -187,7 +205,8 @@ public enum StatementCheck {
         for request: PendingRequest,
         descriptor: String?,
         brokerOrigin: String,
-        now: Int64
+        now: Int64,
+        keepSignedIn: Bool = false
     ) throws {
         func fail(_ why: String) -> StatementError { .mismatch(why) }
         guard s.requestId == request.id else { throw fail("request id") }
@@ -230,8 +249,24 @@ public enum StatementCheck {
             default:
                 throw fail("allow-for window")
             }
+            // High-risk session persistence: only when offered, ticked by the user, and matching site.
+            switch (keepSignedIn, s.keepSignedIn) {
+            case (false, nil):
+                break
+            case (true, let k?):
+                guard let shownSite = d.keepSignedInSite,
+                      Self.isValidKeepSite(shownSite),
+                      Self.host(host, isWithin: shownSite),
+                      k.site == shownSite,
+                      s.strong,
+                      s.grant == nil,
+                      s.kind == "webauthn.get" || s.kind == "fill"
+                else { throw fail("keep me signed in") }
+            default:
+                throw fail("keep me signed in")
+            }
         case .pair(let p):
-            guard s.kind == "approver.add", s.grant == nil else { throw fail("kind") }
+            guard s.kind == "approver.add", s.grant == nil, s.keepSignedIn == nil else { throw fail("kind") }
             guard let descriptor else { throw fail("new phone's key") }
             guard s.clientDataHash == ApproverEncoding.sha256B64url(descriptor),
                   ApproverEncoding.checkCode(descriptor: descriptor) == p.check,
@@ -241,6 +276,19 @@ public enum StatementCheck {
             else { throw fail("new phone's key") }
         case .unknown:
             throw fail("unknown request type")
+        }
+    }
+
+    /// Matches `KEEP_SITE` in packages/signer/src/approval.ts.
+    static func isValidKeepSite(_ site: String) -> Bool {
+        guard !site.isEmpty, site.count <= 253 else { return false }
+        let labels = site.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.allSatisfy { label in
+            guard !label.isEmpty, label.count <= 63 else { return false }
+            let bytes = Array(label.utf8)
+            let isAlnum: (UInt8) -> Bool = { ($0 >= 0x61 && $0 <= 0x7a) || ($0 >= 0x30 && $0 <= 0x39) }
+            guard isAlnum(bytes[0]), isAlnum(bytes[bytes.count - 1]) else { return false }
+            return bytes.allSatisfy { isAlnum($0) || $0 == 0x2d }
         }
     }
 

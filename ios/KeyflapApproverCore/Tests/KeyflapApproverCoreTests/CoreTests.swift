@@ -54,10 +54,11 @@ final class StatementCheckTests: XCTestCase {
     let now: Int64 = 1_760_300_010_000
 
     func display(
-        type: String = "passkey", action: String = "sign-in", allowForMs: Int64? = nil, site: String = "https://github.com"
+        type: String = "passkey", action: String = "sign-in", allowForMs: Int64? = nil,
+        keepSignedInSite: String? = nil, site: String = "https://github.com"
     ) -> Display {
         Display(intentText: "sign in to github", intentAt: 1, verifiedOrigin: site, agentName: "claude",
-                credentialType: type, action: action, allowForMs: allowForMs)
+                credentialType: type, action: action, allowForMs: allowForMs, keepSignedInSite: keepSignedInSite)
     }
 
     func request(_ d: Display, id: String = "r1") -> PendingRequest {
@@ -76,8 +77,8 @@ final class StatementCheckTests: XCTestCase {
         return try ApprovalStatement(json: .object(o))
     }
 
-    func check(_ s: ApprovalStatement, _ r: PendingRequest, descriptor: String? = nil) throws {
-        try StatementCheck.verify(s, for: r, descriptor: descriptor, brokerOrigin: origin, now: now)
+    func check(_ s: ApprovalStatement, _ r: PendingRequest, descriptor: String? = nil, keepSignedIn: Bool = false) throws {
+        try StatementCheck.verify(s, for: r, descriptor: descriptor, brokerOrigin: origin, now: now, keepSignedIn: keepSignedIn)
     }
 
     func testAcceptsWhatWasShown() throws {
@@ -122,22 +123,57 @@ final class StatementCheckTests: XCTestCase {
         let shown = Display(intentText: "sign in to github", intentAt: now - 1_000,
                             verifiedOrigin: "https://github.com", agentName: "claude",
                             credentialType: "passkey", action: "sign-in",
-                            extra: ["keepSignedInSite": .string("https://github.com")])
+                            extra: ["futureTerm": .string("yes")])
         let approval = try statement()
         XCTAssertThrowsError(try check(approval, request(shown))) {
             XCTAssertEqual($0 as? StatementError, .unknownField("display"))
         }
     }
 
+    func testKeepSignedInMustMatchOfferAndUserChoice() throws {
+        let offered = request(display(keepSignedInSite: "bank.example", site: "https://login.bank.example"))
+        let unoffered = request(display(site: "https://login.bank.example"))
+        let keepStatement = try statement([
+            "verifiedOrigin": .string("https://login.bank.example"),
+            "rpId": .string("bank.example"),
+            "strong": .bool(true),
+            "keepSignedIn": .object(["site": .string("bank.example")]),
+        ])
+        // Matching offer + user ticked + strong statement passes.
+        try check(keepStatement, offered, keepSignedIn: true)
+        // Unticked user choice refuses a statement carrying keepSignedIn.
+        XCTAssertThrowsError(try check(keepStatement, offered, keepSignedIn: false)) {
+            XCTAssertEqual($0 as? StatementError, .mismatch("keep me signed in"))
+        }
+        // Ticked user choice refuses a statement missing keepSignedIn, unoffered site, mismatched site, or non-strong.
+        let plainStrong = try statement([
+            "verifiedOrigin": .string("https://login.bank.example"),
+            "rpId": .string("bank.example"),
+            "strong": .bool(true),
+        ])
+        XCTAssertThrowsError(try check(plainStrong, offered, keepSignedIn: true))
+        XCTAssertThrowsError(try check(keepStatement, unoffered, keepSignedIn: true))
+        let wrongSite = try statement([
+            "verifiedOrigin": .string("https://login.bank.example"),
+            "rpId": .string("bank.example"),
+            "strong": .bool(true),
+            "keepSignedIn": .object(["site": .string("other.example")]),
+        ])
+        XCTAssertThrowsError(try check(wrongSite, offered, keepSignedIn: true))
+        let nonStrong = try statement([
+            "verifiedOrigin": .string("https://login.bank.example"),
+            "rpId": .string("bank.example"),
+            "keepSignedIn": .object(["site": .string("bank.example")]),
+        ])
+        XCTAssertThrowsError(try check(nonStrong, offered, keepSignedIn: true))
+    }
+
     func testRefusesStatementsWithUnknownTerms() {
         XCTAssertThrowsError(try statement(["scope": .string("everything")])) { e in
             XCTAssertEqual(e as? StatementError, .unknownField("scope"))
         }
-        // Sessions plan P3: "Keep me signed in" is offered on the web approver only; the app
-        // never showed the box, so it refuses to sign a statement that carries it.
-        XCTAssertThrowsError(try statement(["keepSignedIn": .object(["site": .string("bank.example")])])) { e in
-            XCTAssertEqual(e as? StatementError, .unknownField("keepSignedIn"))
-        }
+        XCTAssertThrowsError(try statement(["keepSignedIn": .object(["site": .string("bank.example"), "x": .int(1)])]))
+        XCTAssertThrowsError(try statement(["keepSignedIn": .string("bank.example")]))
         XCTAssertThrowsError(try statement(["strong": .bool(false)]))
         XCTAssertThrowsError(try statement(["grant": .object(["agentId": .string("a"), "until": .int(1), "x": .int(1)])]))
         XCTAssertThrowsError(try statement(["v": .int(2)]))
@@ -206,6 +242,31 @@ final class PairingAndFormattingTests: XCTestCase {
         XCTAssertEqual(Formatting.countdown(ms: 65_000), "1:05")
         XCTAssertEqual(Formatting.countdown(ms: -5), "0:00")
         XCTAssertEqual(Formatting.extraLines(["zeta": .int(3), "alpha": .string("x\u{202E}y")]), ["alpha: x\u{FFFD}y", "zeta: 3"])
+        XCTAssertEqual(
+            Formatting.keepSignedInText(site: "bank.example"),
+            "Keep me signed in on bank.example (this agent's session is saved across broker restarts)"
+        )
+        XCTAssertEqual(
+            Formatting.addressChangedText(on: "Mac"),
+            "The approval address on your Mac was changed. Don't approve anything until you've checked it at your Mac."
+        )
+        XCTAssertEqual(
+            Formatting.addressChangedText(on: "<b>evil</b>"),
+            "The approval address on your computer was changed. Don't approve anything until you've checked it at your computer."
+        )
+        XCTAssertEqual(
+            Formatting.addressUnverifiedText(on: "Mac"),
+            "Keyflap can't check the approval address on your Mac right now. Approvals are off until it can."
+        )
+        XCTAssertEqual(
+            Formatting.handoffCardTitle(host: "rp.localhost"),
+            "Human check waiting on rp.localhost, open live view"
+        )
+        XCTAssertEqual(
+            Formatting.handoffURL(brokerOrigin: "https://broker.tail1234.ts.net:8766", handoffId: "abc-123")?.absoluteString,
+            "https://broker.tail1234.ts.net:8766/handoff?id=abc-123"
+        )
+        XCTAssertNil(Formatting.handoffURL(brokerOrigin: "https://broker.tail1234.ts.net:8766", handoffId: "../evil"))
     }
 }
 
@@ -230,16 +291,21 @@ final class BrokerClientTests: XCTestCase {
         fake.replies = [(200, """
         {"now":1000,"pending":[{"id":"r1","createdAt":900,"expiresAt":120900,"kind":"credential",
           "display":{"intentText":"hi","intentAt":1,"verifiedOrigin":"https://github.com","agentName":"claude",
-          "credentialType":"passkey","action":"sign-in","allowForMs":1800000,"futureField":"shown"}},
+          "credentialType":"passkey","action":"sign-in","allowForMs":1800000,"keepSignedInSite":"github.com","futureField":"shown"}},
           {"id":"p1","createdAt":950,"expiresAt":120950,"kind":"pair","requestedAt":950,"check":"ABCD-EF01-2345","newDevice":"ios-app"},
           {"id":"z1","createdAt":960,"kind":"teleport"}],
+         "handoffs":[{"id":"h1","host":"rp.localhost","agentName":"claude"}],
+         "address":{"kind":"paused","detail":"Tailscale is not connected","on":"Mac"},
          "device":{"id":"dev_1","keyId":"kid"},"apns":{"configured":true,"registered":false}}
         """)]
         let st = try await c.state()
         XCTAssertEqual(st.now, 1000)
         XCTAssertEqual(st.pending.count, 3)
         XCTAssertEqual(st.pending[0].display?.allowForMs, 1_800_000)
+        XCTAssertEqual(st.pending[0].display?.keepSignedInSite, "github.com")
         XCTAssertEqual(st.pending[0].display?.extra, ["futureField": .string("shown")])
+        XCTAssertEqual(st.handoffs, [HandoffSummary(id: "h1", host: "rp.localhost", agentName: "claude")])
+        XCTAssertEqual(st.address, AddressHold(kind: "paused", detail: "Tailscale is not connected", on: "Mac"))
         XCTAssertEqual(st.pending[1].kind, .pair(PairView(requestedAt: 950, check: "ABCD-EF01-2345", newDevice: "ios-app")))
         XCTAssertEqual(st.pending[2].kind, .unknown("teleport"))
         XCTAssertEqual(st.keyId, "kid")
@@ -249,15 +315,19 @@ final class BrokerClientTests: XCTestCase {
 
         fake.replies = [(200, """
         {"statement":{"v":1,"requestId":"r1","kind":"webauthn.get","verifiedOrigin":"https://github.com","rpId":"github.com",
-          "credentialId":"c","intentHash":"i","clientDataHash":"d","userVerified":true,"issuedAt":1,"expiresAt":2},"descriptor":null}
-        """), (200, #"{"ok":true}"#), (404, #"{"error":"no_such_request"}"#), (401, #"{"error":"not_paired"}"#)]
-        let ch = try await c.challenge(id: "r1")
+          "credentialId":"c","intentHash":"i","clientDataHash":"d","userVerified":true,"issuedAt":1,"expiresAt":2,"strong":true,"keepSignedIn":{"site":"github.com"}},"descriptor":null}
+        """), (200, #"{"ok":true}"#), (404, #"{"error":"no_such_request"}"#), (401, #"{"error":"approver_address_changed","on":"Mac"}"#), (401, #"{"error":"not_paired"}"#)]
+        let ch = try await c.challenge(id: "r1", keepSignedIn: true)
         XCTAssertEqual(ch.statement.requestId, "r1")
+        XCTAssertEqual(ch.statement.keepSignedIn, ApprovalStatement.KeepSignedIn(site: "github.com"))
+        let chBody = try JSONParser.parse(XCTUnwrap(fake.seen.last?.body))
+        XCTAssertEqual(chBody, .object(["id": .string("r1"), "keepSignedIn": .bool(true)]))
         XCTAssertNil(ch.descriptor)
         try await c.approve(id: "r1", signature: Data([1, 2, 3]))
         let body = try JSONParser.parse(XCTUnwrap(fake.seen.last?.body))
         XCTAssertEqual(body, .object(["id": .string("r1"), "decision": .string("approve"), "signature": .string("AQID")]))
         do { try await c.deny(id: "r1"); XCTFail() } catch { XCTAssertEqual(error as? BrokerError, .gone) }
+        do { _ = try await c.state(); XCTFail() } catch { XCTAssertEqual(error as? BrokerError, .addressChanged(on: "Mac")) }
         do { _ = try await c.state(); XCTFail() } catch { XCTAssertEqual(error as? BrokerError, .notPaired) }
     }
 

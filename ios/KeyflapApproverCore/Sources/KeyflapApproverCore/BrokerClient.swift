@@ -26,6 +26,8 @@ public protocol HTTPTransport: Sendable {
 public enum BrokerError: Error, Equatable, CustomStringConvertible {
     /// 401: the broker no longer knows this phone.
     case notPaired
+    /// 401: the broker's approval address changed and signed phones out.
+    case addressChanged(on: String)
     /// 404 for a request id: it was decided elsewhere, expired or withdrawn.
     case gone
     case server(status: Int, code: String)
@@ -34,6 +36,7 @@ public enum BrokerError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notPaired: return "This broker no longer knows this iPhone. Pair it again."
+        case .addressChanged(let on): return Formatting.addressChangedText(on: on)
         case .gone: return "This request is no longer pending."
         case .server(_, let code): return BrokerError.explain(code)
         case .badResponse: return "The broker sent something unexpected."
@@ -52,6 +55,7 @@ public enum BrokerError: Error, Equatable, CustomStringConvertible {
         case "bad_signature": return "The broker didn't accept the signature."
         case "expired": return "The approval expired before it reached the broker."
         case "unknown_approver": return "This iPhone's key is no longer trusted by the broker."
+        case "approver_address_unverified": return "Keyflap can't check the approval address right now. Try again in a moment."
         default: return "The broker said: \(Formatting.clean(code))"
         }
     }
@@ -117,8 +121,10 @@ public struct BrokerClient: Sendable {
         }
     }
 
-    public func challenge(id: String) async throws -> Challenge {
-        try Challenge(json: try await call("POST", "/api/native/challenge", .object(["id": .string(id)])))
+    public func challenge(id: String, keepSignedIn: Bool = false) async throws -> Challenge {
+        var fields: [String: JSONValue] = ["id": .string(id)]
+        if keepSignedIn { fields["keepSignedIn"] = .bool(true) }
+        return try Challenge(json: try await call("POST", "/api/native/challenge", .object(fields)))
     }
 
     public func approve(id: String, signature: Data) async throws {
@@ -165,7 +171,11 @@ public struct BrokerClient: Sendable {
         let json = (try? JSONParser.parse(res.body)) ?? .object([:])
         switch res.status {
         case 200, 202: return json
-        case 401: throw BrokerError.notPaired
+        case 401:
+            if json["error"]?.stringValue == "approver_address_changed" {
+                throw BrokerError.addressChanged(on: Formatting.platformWord(json["on"]?.stringValue))
+            }
+            throw BrokerError.notPaired
         case 404 where path != "/api/native/state": throw BrokerError.gone
         default: throw BrokerError.server(status: res.status, code: json["error"]?.stringValue ?? "http_\(res.status)")
         }

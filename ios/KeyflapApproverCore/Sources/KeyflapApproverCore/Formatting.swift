@@ -63,6 +63,46 @@ public enum Formatting {
         return "\(s / 60):\(String(format: "%02d", s % 60))"
     }
 
+    /// Broker-authored "Keep me signed in" label (`app.js`).
+    public static func keepSignedInText(site: String) -> String {
+        "Keep me signed in on \(clean(site)) (this agent's session is saved across broker restarts)"
+    }
+
+    public static func platformWord(_ on: String?) -> String {
+        on == "Mac" ? "Mac" : "computer"
+    }
+
+    /// Fixed wording when the broker's approval address changed (`app.js`).
+    public static func addressChangedText(on: String?) -> String {
+        let host = platformWord(on)
+        return "The approval address on your \(host) was changed. Don't approve anything until you've checked it at your \(host)."
+    }
+
+    /// Fixed wording when the broker cannot verify its approval address (`app.js`).
+    public static func addressUnverifiedText(on: String?) -> String {
+        "Keyflap can't check the approval address on your \(platformWord(on)) right now. Approvals are off until it can."
+    }
+
+    /// Fixed wording for a steel LIVE handoff card (`app.js`).
+    public static func handoffCardTitle(host: String) -> String {
+        "Human check waiting on \(clean(host)), open live view"
+    }
+
+    /// Safe `/handoff?id=<id>` URL for opening the web live view from a paired broker.
+    public static func handoffURL(brokerOrigin: String, handoffId: String) -> URL? {
+        guard let parts = OriginParts(brokerOrigin), isValidHandoffId(handoffId) else { return nil }
+        var components = URLComponents(string: parts.origin)
+        components?.path = "/handoff"
+        components?.queryItems = [URLQueryItem(name: "id", value: handoffId)]
+        return components?.url
+    }
+
+    private static func isValidHandoffId(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id.utf8.allSatisfy { b in
+            (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || (b >= 0x30 && b <= 0x39) || b == 0x2d
+        }
+    }
+
     /// Format opaque display fields for diagnostic output, not for approval prompts.
     public static func extraLines(_ extra: [String: JSONValue]) -> [String] {
         extra.keys.sorted().map { k in

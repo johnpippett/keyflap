@@ -17,16 +17,21 @@ final class VectorTests: XCTestCase {
 
     func testStatementSigningBytesMatchTypeScript() throws {
         guard case .array(let items)? = try tsVectors()["statements"] else { return XCTFail("no statements") }
-        XCTAssertGreaterThanOrEqual(items.count, 7)
+        XCTAssertGreaterThanOrEqual(items.count, 8)
+        var sawKeepSignedIn = false
         for item in items {
             let name = item["name"]?.stringValue ?? "?"
             let s = try ApprovalStatement(json: XCTUnwrap(item["statement"]))
+            if s.keepSignedIn == ApprovalStatement.KeepSignedIn(site: "bank.example") {
+                sawKeepSignedIn = true
+            }
             let want = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(item["nativeSigningBytes"]?.stringValue)))
             XCTAssertEqual(s.nativeSigningBytes, want, name)
             XCTAssertEqual(Base64URL.encode(KeyflapApproverCore.SHA256Digest.hash(s.nativeSigningBytes)), item["nativeSigningSha256"]?.stringValue, name)
             let ed = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(item["ed25519SigningBytes"]?.stringValue)))
             XCTAssertEqual(Data(("aab-approval-v1\n" + s.canonicalJSON).utf8), ed, name)
         }
+        XCTAssertTrue(sawKeepSignedIn)
     }
 
     func testGenericCanonicalEncodingMatchesTypeScript() throws {
