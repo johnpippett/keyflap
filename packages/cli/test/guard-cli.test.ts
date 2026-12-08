@@ -14,6 +14,7 @@ import {
   serviceGuardStatus,
 } from '../src/guard.ts';
 import { buildServiceConfigs, ConfigError, parseCoreConfig } from '../src/service/config.ts';
+import { installConfig } from '../src/service/install-config.ts';
 import type { ServiceManager } from '../src/service/manager.ts';
 import { LINUX_SERVICE_PATHS, type ServicePaths } from '../src/service/paths.ts';
 import { realSystem, type System } from '../src/setup/system.ts';
@@ -133,6 +134,28 @@ describe('CoreServiceConfig intentGuard validation', () => {
         'linux',
       ),
     ).toThrow(ConfigError);
+  });
+
+  it('installConfig omits intentGuard on fresh install and preserves valid intentGuard on upgrade', () => {
+    const dir = mkTemp();
+    const args = ['--out-dir', dir, '--approver-origin', 'https://box.tail1.ts.net'];
+    installConfig(args, () => {}, 'linux');
+    const fresh = parseCoreConfig(readFileSync(join(dir, 'core.json'), 'utf8'), 'linux');
+    expect(fresh.intentGuard).toBeUndefined();
+
+    writeFileSync(
+      join(dir, 'core.json'),
+      JSON.stringify({
+        ...fresh,
+        intentGuard: { mode: 'enforce', modelDir: '/opt/keyflap/guard' },
+      }),
+    );
+    installConfig(args, () => {}, 'linux');
+    const upgraded = parseCoreConfig(readFileSync(join(dir, 'core.json'), 'utf8'), 'linux');
+    expect(upgraded.intentGuard).toEqual({
+      mode: 'enforce',
+      modelDir: '/opt/keyflap/guard',
+    });
   });
 });
 

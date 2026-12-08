@@ -195,6 +195,13 @@ describe('intent guard AgentPort hooks and invariants', () => {
                 document.getElementById('log').textContent = id;
               };
             }
+            setTimeout(() => {
+              const b = document.createElement('button');
+              b.id = 'delayed-wire';
+              b.textContent = 'Wire Transfer';
+              b.onclick = () => { document.getElementById('log').textContent = 'delayed-wire'; };
+              document.body.appendChild(b);
+            }, 80);
           </script>
         </body>`,
       }),
@@ -210,6 +217,10 @@ describe('intent guard AgentPort hooks and invariants', () => {
     expect(await h.page.textContent('#log')).toBe('acct');
 
     await expect(port.click({ css: '#wire' })).rejects.toThrow(/intent guard blocked/);
+    expect(await h.page.textContent('#log')).toBe('acct');
+
+    await expect(port.click({ css: '#delayed-wire' })).rejects.toThrow(/intent guard blocked/);
+    expect(seenHeadB.at(-1)?.name).toBe('Wire Transfer');
     expect(await h.page.textContent('#log')).toBe('acct');
 
     await expect(port.click({ css: '#cont' })).rejects.toThrow(/intent guard blocked/);

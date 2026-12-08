@@ -13,6 +13,20 @@ function isIntentGuardMode(v: unknown): v is IntentGuardServiceConfig['mode'] {
   return v === 'off' || v === 'audit' || v === 'enforce';
 }
 
+export function parseIntentGuardConfig(v: unknown): IntentGuardServiceConfig {
+  const ig = obj(v, 'intentGuard');
+  only(ig, ['mode', 'modelDir'], 'intentGuard');
+  if (!isIntentGuardMode(ig.mode)) {
+    throw new ConfigError('intentGuard.mode must be off, audit, or enforce');
+  }
+  return {
+    mode: ig.mode,
+    ...(ig.modelDir !== undefined
+      ? { modelDir: absPath(ig.modelDir, 'intentGuard.modelDir') }
+      : {}),
+  };
+}
+
 export interface CoreServiceConfig {
   dataDir: string;
   signerSocket: string;
@@ -224,17 +238,7 @@ export function parseCoreConfig(
   }
   let intentGuard: IntentGuardServiceConfig | undefined;
   if (c.intentGuard !== undefined && c.intentGuard !== null) {
-    const ig = obj(c.intentGuard, 'intentGuard');
-    only(ig, ['mode', 'modelDir'], 'intentGuard');
-    if (!isIntentGuardMode(ig.mode)) {
-      throw new ConfigError('intentGuard.mode must be off, audit, or enforce');
-    }
-    intentGuard = {
-      mode: ig.mode,
-      ...(ig.modelDir !== undefined
-        ? { modelDir: absPath(ig.modelDir, 'intentGuard.modelDir') }
-        : {}),
-    };
+    intentGuard = parseIntentGuardConfig(c.intentGuard);
   }
   return {
     dataDir: absPath(c.dataDir, 'dataDir'),
@@ -297,6 +301,7 @@ export interface InstallOptions {
   ephemeralBrowser?: boolean;
   xvfbDisplay?: number;
   apns?: ApnsServiceConfig;
+  intentGuard?: IntentGuardServiceConfig;
 }
 
 export function protonPassServiceEnv(paths: ServicePaths = SERVICE_PATHS): Record<string, string> {
@@ -376,6 +381,7 @@ export function buildServiceConfigs(
           ...(platform === 'darwin' ? { channel: 'chromium' } : {}),
           persist: o.ephemeralBrowser !== true,
         },
+    ...(o.intentGuard ? { intentGuard: o.intentGuard } : {}),
   };
   parseCoreConfig(JSON.stringify(core), platform);
   if (o.tailscaleBin !== undefined && o.tailscaleLocalApi !== undefined) {

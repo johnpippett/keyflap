@@ -959,11 +959,13 @@ export class AgentPort implements AgentBrowserPort {
           if (pageSecrets.unreadable) {
             await this.failAsTimeoutAt(deadline);
           }
-          if (namedNonRef && pageSecrets.secrets.length > 0) {
+          if ((namedNonRef && pageSecrets.secrets.length > 0) || this.intentGuard) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
             });
+          }
+          if (namedNonRef && pageSecrets.secrets.length > 0) {
             await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
           }
           if (this.intentGuard) {
@@ -1014,11 +1016,13 @@ export class AgentPort implements AgentBrowserPort {
           if (pageSecrets.unreadable) {
             await this.failAsTimeoutAt(deadline);
           }
-          if (namedNonRef && pageSecrets.secrets.length > 0) {
+          if ((namedNonRef && pageSecrets.secrets.length > 0) || this.intentGuard) {
             await loc.first().waitFor({
               state: 'attached',
               timeout: Math.max(1, deadline - Date.now()),
             });
+          }
+          if (namedNonRef && pageSecrets.secrets.length > 0) {
             await this.ensureLocatorSafe(loc, parsed, pageSecrets.secrets, deadline);
           }
           await loc.waitFor({
