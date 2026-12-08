@@ -27,7 +27,8 @@
     "keyflap": "node packages/cli/src/main.ts",
     "setup:preview": "node packages/cli/test/setup-preview.ts",
     "console:preview": "node packages/cli/test/console-preview.ts",
-    "repo:map": "node scripts/repo-map.ts"
+    "repo:map": "node scripts/repo-map.ts",
+    "demo:guard": "node demo/intent-guard.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
