@@ -1581,9 +1581,10 @@ target has never been compiled or run on a device.*
   accepted that approval (with the first released secret or the signature), the same way
   as a grant. The signer checks the field's shape and refuses it on a grant use; its
   signature covers it, so an approval altered after the phone signed is refused (tested).
-  No MCP tool takes it (schemas are strict). The native app can't offer it yet: the native
-  state drops the offer, native statements never carry it, and the Swift statement parser
-  refuses it as an unknown field (tested in `KeyflapApproverCore`, swift 6.2 container).
+  No MCP tool takes it (schemas are strict). The native iOS app mirrors this flow: `/api/native/state`
+  exposes `display.keepSignedInSite`, the request sheet renders an unticked toggle, `/api/native/challenge`
+  accepts `keepSignedIn: true` only when offered, and `StatementCheck` in `KeyflapApproverCore`
+  verifies that `keepSignedIn` matches the offered site and user toggle (and refuses it otherwise).
 - **Known limits.**
   - The live view is JPEG screenshots at up to 4 per second: fine for a checkbox, slider or
     image grid, laggy for anything animated.
