@@ -1,8 +1,10 @@
-# XcodeGen spec for CI and TestFlight (cd ios/xcode && xcodegen generate). The same
-# shape xtool builds: an app target that links the KeyflapApprover package library (which
-# holds all the code and @main) and carries the asset catalog, Info.plist and
-# entitlements. Like xtool's own generated project it lives below the package root and
-# points at it with "..". Local development on Linux uses xtool with ../xtool.yml.
+# XcodeGen spec for the unsigned CI build and local Xcode sideloading with a free Apple ID
+# (cd ios/xcode && xcodegen generate). The bundle ID and the push-free entitlements suit a
+# free account; docs/integrations/ios-app.md says what a paid-program build changes. The
+# spec has the shape xtool builds: an app target that links the KeyflapApprover package
+# library (which holds all the code and @main) and carries the asset catalog, Info.plist
+# and entitlements. Like xtool's own generated project it lives below the package root
+# and points at it with "..". Local development on Linux uses xtool with ../xtool.yml.
 name: KeyflapApprover
 options:
   deploymentTarget:
@@ -49,13 +51,13 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.KeyflapApprover
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.johnpippett.keyflap
         PRODUCT_NAME: KeyflapApprover
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: ../KeyflapApprover.entitlements
+        CODE_SIGN_ENTITLEMENTS: ../KeyflapApprover-free.entitlements
         CODE_SIGN_STYLE: Automatic
         # The app target has no Swift of its own (empty.c, as in xtool's generated project);
         # make sure the Swift runtime and the package's @main link in.
@@ -78,4 +80,4 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.KeyflapApproverTests
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.johnpippett.keyflap.tests

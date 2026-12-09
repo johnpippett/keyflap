@@ -31,7 +31,7 @@ from or tightens the design. Keep this current.
 - `ApproverKey.loadOrCreate` auto-rotates a legacy Ed25519 `approver-key.json` to a fresh
   ML-DSA-65 key (atomic replace with mode `0600`, preserving `keyId`), while failing closed on
   any other unexpected key type or malformed file.
-- External-standard P-256 paths (RP passkeys, phone WebAuthn, parked native iOS, APNs ES256,
+- External-standard P-256 paths (RP passkeys, phone WebAuthn, native iOS, APNs ES256,
   Web Push VAPID/ECDH) and symmetric/hash primitives (AES-256-GCM + scrypt, HMAC-SHA256 IPC,
   SHA-256 audit chain) remain unchanged.
 - `package.json` `engines.node`, `packages/cli/src/doctor.ts` (`MIN_NODE`), and the `verify-aab`
@@ -187,8 +187,9 @@ the older runtime without a data migration, but reintroduces its security exposu
   approval-address tripwire. Details: "Service mode on macOS (S5): the platform layer" and the
   sections after it.
 - **Phone approver: the web page is the supported path (owner decision 2026-10-20).** The
-  native iOS app (Phase C, below) is **parked**: the broker side stays merged and tested, but
-  the app isn't shipped or verified on a device. Reasons: it needs an Apple developer account,
+  native iOS app (Phase C, below) is **sideload-only** (2026-12-08, see "Native iOS sideload
+  setup"): the broker side stays merged and tested, and the app is built from source by its
+  owner, not shipped. Reasons: it needs an Apple developer account,
   the iOS SDK and signing for every user, and for an open-source, self-hosted broker push
   would need a relay run by whoever signs the app (APNs only accepts that team's key). Its one
   security advantage, a page whose code the core can't change, now holds for the web page too:
@@ -201,7 +202,7 @@ the older runtime without a data migration, but reintroduces its security exposu
   (extended). Accepted (owner): an approver passkey in iCloud Keychain syncs to the owner's
   other Apple devices, and its user verification may be the device passcode; that is how
   Apple passkeys work, and approving from another of the owner's devices is wanted.
-- **Phase C, native iOS approver (parked 2026-10-20; was in progress: everything but an on-device run):** the
+- **Phase C, native iOS approver (parked 2026-10-20, sideload-only since 2026-12-08; everything but an on-device run):** the
   `ios/` app (SwiftUI; Secure Enclave approval key; Face ID; APNs with lock-screen
   actions, polling without it), a native approver key type in the signer, the app's API on
   the phone approver server, an optional APNs sender, terminal QR pairing. Details:
@@ -1097,8 +1098,9 @@ Plan: `APPROVER_INTEGRITY_PLAN.md`. Closes M4's known limit without the native a
 
 ## Native iOS approver (Phase C)
 
-*Parked 2026-10-20 (see Status). Everything below is built and tested on Linux; the app
-target has never been compiled or run on a device.*
+*Parked 2026-10-20; sideload-only since 2026-12-08 ("Native iOS sideload setup"). Everything
+below is built and tested on Linux; the app target builds unsigned for the Simulator in CI
+and has not been verified on a device.*
 
 - **The approver key lives in the iPhone's Secure Enclave** (`ios/`, CryptoKit
   `SecureEnclave.P256.Signing.PrivateKey`), one per paired broker, access control
@@ -2018,7 +2020,7 @@ it lists under `replay` now reads `keyflap`:
   `keyflap-*.service`/`.socket`, `/etc/{sysusers,tmpfiles}.d/keyflap.conf`, release tarballs
   `keyflap-<version>-linux-<arch>.tar.xz`, the demo image `keyflap-demo`. No install exists,
   so there is no migration.
-- iOS (parked): `KeyflapApprover`, `KeyflapApproverCore`, their directories and entitlements.
+- iOS: `KeyflapApprover`, `KeyflapApproverCore`, their directories and entitlements.
 - Docs, CLAUDE.md, the verify skill's commands (the skill keeps `name: verify-aab`).
 
 Deliberately not renamed:
@@ -2113,6 +2115,32 @@ package code changed for it; the decisions:
   `say --claude-code-hook` as a host-side Claude Code hook through `podman exec -i`. No new
   path from the agent. The demo is documented as not a security boundary: an agent with a
   shell as the user can run `podman exec` itself.
+
+## Native iOS sideload setup (2026-12-08)
+
+Decision (owner): build the iOS app for **free local sideloading** first, with a free Apple ID
+over USB (Xcode, or xtool on Linux). TestFlight and APNs push wait for a paid Apple Developer
+Program membership ("we will eventually be doing testflight"). This replaces the 2026-10-20
+"parked" status; it does not change the web page being the supported approver for everyone.
+
+- **Bundle ID** `io.github.johnpippett.keyflap` (test target `.tests`), set in
+  `ios/xcode/project.yml` and `ios/xtool.yml`, which must agree. It derives from the public
+  GitHub handle so no private domain lands in the repo; a free account can only register an
+  ID nobody else holds, so anyone building their own copy changes it in both files.
+- **Entitlements** point at `KeyflapApprover-free.entitlements` (empty): free provisioning
+  can't carry `aps-environment`, and a build that names it fails to sign. The app already
+  copes (`didFailToRegisterForRemoteNotifications` is ignored; `AppModel` polls every 2 s while
+  open), so a sideloaded app gets no alerts while closed or locked. `KeyflapApprover.entitlements`
+  and the `ios/xcode` push path stay for the paid program; `ios/ci/testflight.yml` says to switch
+  `CODE_SIGN_ENTITLEMENTS` back before it is enabled.
+- **CI**: `.github/workflows/ios.yml` (moved from `ios/ci/`) is the only iOS workflow. It builds
+  unsigned for the Simulator (`CODE_SIGNING_ALLOWED=NO`), needs no secrets and no Apple account,
+  and runs only when `ios/**` or the workflow changes. Its actions are pinned by commit like the
+  other workflows. The TestFlight workflow stays a template in `ios/ci/`, not installed.
+- **Team ID** is never committed. The doc passes `DEVELOPMENT_TEAM` on the `xcodebuild` line,
+  because regenerating the project with `xcodegen generate` drops a team chosen in Xcode's UI.
+- Not verified here: a device install (no Mac or iPhone on the build machine). The first real
+  sideload may surface provisioning problems that only a device shows.
 
 ## Native iOS request sheet and branding
 
@@ -2887,7 +2915,7 @@ The Linux service-mode tests are unchanged except where this section says so.
   `ALLOW_FOR_MAX_MS` in `packages/core/src/policy.ts` is the range check behind `keyflap policy
   set` and the policy store; it is defined as `MAX_GRANT_MS`, so it cannot drift. `packages/approver/src/page/approval-check.js` keeps its own copy
   because it is plain browser JS that cannot import: the phone page refuses to sign a longer
-  window. `StatementCheck.maxGrantMs` is the same check in the parked iOS app, changed without a
+  window. `StatementCheck.maxGrantMs` is the same check in the iOS app, changed without a
   Swift build or test run. The `--allow-for` help in `packages/cli/src/args.ts` states the limit.
 - **Unchanged.** A grant never applies to a high-risk or `ask-strong` origin. A `strong`
   statement still needs a phone approval that lives at most 60 s
@@ -2969,7 +2997,7 @@ The Linux service-mode tests are unchanged except where this section says so.
   decision at a time, a finger (touch events) works, and the buttons keep their accessible names
   and carry no words. Mutation-checked: threshold 0, no `checkStatement`, no in-flight guard and
   no `pointerdown` guard each fail a named test.
-- **Not built.** The iOS app (parked) keeps its own Approve and Deny. The brand's "denied" flap
+- **Not built.** The iOS app keeps its own Approve and Deny. The brand's "denied" flap
   after a decision (a big cross over the card) in the prototype is not built: the card simply
   leaves. A swipe has no keyboard form; the buttons are the keyboard and screen-reader path.
 

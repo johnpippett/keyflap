@@ -3,8 +3,11 @@
 # (automatic signing, -allowProvisioningUpdates) and uploads it to TestFlight. Does
 # nothing until these exist (docs/integrations/ios-app.md, "TestFlight"):
 #   secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the .p8 text), APPLE_TEAM_ID
-#   variable IOS_BUNDLE_ID (optional; default com.example.KeyflapApprover)
-# and an app record with that bundle id in App Store Connect.
+#   variable IOS_BUNDLE_ID (optional; default io.github.johnpippett.keyflap)
+# and an app record with that bundle id in App Store Connect. Not active: the project
+# targets free-Apple-ID sideloading. Before enabling it, point CODE_SIGN_ENTITLEMENTS in
+# ios/xcode/project.yml back at KeyflapApprover.entitlements (the push entitlement the step
+# below sets to production).
 name: iOS TestFlight
 
 on:
@@ -22,7 +25,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.example.KeyflapApprover' }}
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'io.github.johnpippett.keyflap' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - name: Check configuration

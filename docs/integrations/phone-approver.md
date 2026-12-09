@@ -1,7 +1,7 @@
 # Phone approver
 
 > This web page is the supported phone approver. The native iPhone app
-> ([ios-app.md](ios-app.md)) is parked: built and tested on the broker side, not shipped.
+> ([ios-app.md](ios-app.md)) is an extra you build and sideload yourself; it isn't shipped.
 
 Approve logins on your phone with Face ID, a fingerprint, or your device PIN. The
 approval *is* a WebAuthn assertion by a passkey on your phone; the broker's signer

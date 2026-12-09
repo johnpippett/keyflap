@@ -1,13 +1,13 @@
-# xtool app description (docs/integrations/ios-app.md). Change bundleID to one you own
-# (it must match the App ID you register and the --apns-bundle-id you give the broker).
+# xtool app description (docs/integrations/ios-app.md). Change bundleID to one you own;
+# it must match ios/xcode/project.yml.
 version: 1
-bundleID: com.example.KeyflapApprover
+bundleID: io.github.johnpippett.keyflap
 product: KeyflapApprover
 infoPath: Info.plist
 iconPath: AppHost/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 resources:
   - AppHost/Fonts
   - AppHost/KeyflapMark.png
-# Push needs the paid Apple Developer Program (aps-environment). With a free Apple ID,
-# point this at KeyflapApprover-free.entitlements instead: no push, the app polls while open.
-entitlementsPath: KeyflapApprover.entitlements
+# Free Apple ID: no push, the app polls while open. A paid-program build with push would
+# use KeyflapApprover.entitlements instead.
+entitlementsPath: KeyflapApprover-free.entitlements
