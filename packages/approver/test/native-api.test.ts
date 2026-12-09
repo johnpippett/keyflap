@@ -557,6 +557,71 @@ describe('native iOS approver API', () => {
     });
   });
 
+  it('keepSignedIn opt-in is signed by the native key; address holds and trips surface on /api/native/state', async () => {
+    const a = await pairFirst();
+    const keepReq: ApprovalRequest = {
+      ...req('k1'),
+      policy: { tier: 'ask-strong' },
+      display: { ...req('k1').display, keepSignedInSite: 'example.com' },
+    };
+    const decision = approver.request(keepReq);
+    const st = await http('GET', '/api/native/state', { token: a.token });
+    expect(st.status).toBe(200);
+    expect(
+      (st.json.pending as { display: { keepSignedInSite?: string } }[])[0]?.display,
+    ).toMatchObject({ keepSignedInSite: 'example.com' });
+
+    const ch = await post('/api/native/challenge', { id: 'k1', keepSignedIn: true }, a.token);
+    expect(ch.status).toBe(200);
+    const s = ch.json.statement as ApprovalStatement;
+    expect(s).toMatchObject({ strong: true, keepSignedIn: { site: 'example.com' } });
+    const ok = await post(
+      '/api/native/decide',
+      { id: 'k1', decision: 'approve', signature: a.signStatement(s) },
+      a.token,
+    );
+    expect(ok.status).toBe(200);
+    const resolved = await decision;
+    expect(resolved.approved).toBe(true);
+    expect(resolved.approved && resolved.approval.statement.keepSignedIn).toEqual({
+      site: 'example.com',
+    });
+
+    const pausedAt = Date.now();
+    approver.setAddressState({
+      kind: 'paused',
+      since: pausedAt,
+      detail: 'Tailscale is not running',
+      graceUntil: pausedAt + 60_000,
+    });
+    const holding = await http('GET', '/api/native/state', { token: a.token });
+    expect(holding.status).toBe(200);
+    expect(holding.json.address).toBeUndefined();
+
+    approver.setAddressState({
+      kind: 'paused',
+      since: pausedAt - 60_000,
+      detail: 'Tailscale is not connected',
+      graceUntil: pausedAt - 1_000,
+    });
+    const paused = await http('GET', '/api/native/state', { token: a.token });
+    expect(paused.status).toBe(200);
+    expect(paused.json.address).toEqual({
+      kind: 'paused',
+      detail: 'Tailscale is not connected',
+      on: 'computer',
+    });
+
+    approver.setAddressState({ kind: 'latched', at: Date.now(), seen: 'h:8766 -> http://evil:1' });
+    approver.signOutAll();
+    const latched = await http('GET', '/api/native/state', { token: a.token });
+    expect(latched.status).toBe(401);
+    expect(latched.json).toEqual({ error: 'approver_address_changed', on: 'computer' });
+    const noToken = await http('GET', '/api/native/state');
+    expect(noToken.status).toBe(401);
+    expect(noToken.json).toEqual({ error: 'not_paired' });
+  });
+
   describe('invariant 10: a key is registered only after its pairing row is written', () => {
     const listedNative = async () =>
       ((await call({ op: 'list_approvers' })) as { native: { keyId: string }[] }).native.map(

@@ -572,7 +572,7 @@ describe('phone approver: handoff live view', () => {
       });
     });
 
-    it('handoffs are never in `pending`: a link on the web state, nothing on the native one', async () => {
+    it('handoffs are never in `pending`: both web and native state list handoffs, while /api/handoff/* still rejects native tokens', async () => {
       const st = JSON.parse((await get('/api/state', { cookie: cookieA })).text);
       expect(st.pending).toEqual([]);
       expect(st.handoffs).toEqual([{ id: VIEW.id, host: 'rp.localhost', agentName: 'test-agent' }]);
@@ -580,8 +580,10 @@ describe('phone approver: handoff live view', () => {
         (await get('/api/native/state', { authorization: `Bearer ${nativeToken}` })).text,
       );
       expect(native.pending).toEqual([]);
-      expect(native.handoffs).toBeUndefined();
-      expect(JSON.stringify(native)).not.toContain(VIEW.id);
+      expect(native.handoffs).toEqual([
+        { id: VIEW.id, host: 'rp.localhost', agentName: 'test-agent' },
+      ]);
+      expect(JSON.stringify(native)).not.toContain('sign me in');
       expect(
         (await get('/api/handoff/state', { authorization: `Bearer ${nativeToken}` })).status,
       ).toBe(401);

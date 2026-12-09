@@ -13,11 +13,14 @@ public struct Display: Equatable, Sendable {
     public let action: String
     /// M5 `allow-for` window (broker-authored), if approving would also grant one.
     public let allowForMs: Int64?
+    /// Broker-authored site offered for persisting the agent's high-risk session.
+    public let keepSignedInSite: String?
     /// A newer broker can add fields that this app cannot interpret for review.
     public let extra: [String: JSONValue]
 
     static let known: Set<String> = [
-        "intentText", "intentAt", "verifiedOrigin", "agentName", "credentialType", "action", "allowForMs",
+        "intentText", "intentAt", "verifiedOrigin", "agentName", "credentialType", "action",
+        "allowForMs", "keepSignedInSite",
     ]
 
     public init(json: JSONValue) throws {
@@ -40,12 +43,20 @@ public struct Display: Equatable, Sendable {
         case .some(.int(let ms)): allowForMs = ms
         default: throw StatementError.malformed("allowForMs")
         }
+        switch o["keepSignedInSite"] {
+        case .none: keepSignedInSite = nil
+        case .some(.string(let site)):
+            guard !site.isEmpty else { throw StatementError.malformed("keepSignedInSite") }
+            keepSignedInSite = site
+        default: throw StatementError.malformed("keepSignedInSite")
+        }
         extra = o.filter { !Self.known.contains($0.key) }
     }
 
     public init(
         intentText: String, intentAt: Int64, verifiedOrigin: String, agentName: String,
-        credentialType: String, action: String, allowForMs: Int64? = nil, extra: [String: JSONValue] = [:]
+        credentialType: String, action: String, allowForMs: Int64? = nil,
+        keepSignedInSite: String? = nil, extra: [String: JSONValue] = [:]
     ) {
         self.intentText = intentText
         self.intentAt = intentAt
@@ -54,6 +65,7 @@ public struct Display: Equatable, Sendable {
         self.credentialType = credentialType
         self.action = action
         self.allowForMs = allowForMs
+        self.keepSignedInSite = keepSignedInSite
         self.extra = extra
     }
 }
@@ -115,11 +127,58 @@ public struct PendingRequest: Equatable, Sendable, Identifiable {
     }
 }
 
+/// An open human-check handoff returned in `GET /api/native/state`.
+public struct HandoffSummary: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let host: String
+    public let agentName: String
+
+    public init(id: String, host: String, agentName: String) {
+        self.id = id
+        self.host = host
+        self.agentName = agentName
+    }
+
+    init(json: JSONValue) throws {
+        guard let id = json["id"]?.stringValue, !id.isEmpty, id.count <= 128,
+              let host = json["host"]?.stringValue, !host.isEmpty,
+              let agentName = json["agentName"]?.stringValue
+        else { throw StatementError.malformed("handoff") }
+        self.id = id
+        self.host = host
+        self.agentName = agentName
+    }
+}
+
+/// Approval-address verification pause returned in `GET /api/native/state`.
+public struct AddressHold: Equatable, Sendable {
+    public let kind: String
+    public let detail: String?
+    public let on: String
+
+    public init(kind: String, detail: String? = nil, on: String) {
+        self.kind = kind
+        self.detail = detail
+        self.on = Formatting.platformWord(on)
+    }
+
+    init(json: JSONValue) throws {
+        guard let kind = json["kind"]?.stringValue, !kind.isEmpty else {
+            throw StatementError.malformed("address")
+        }
+        self.kind = kind
+        self.detail = json["detail"]?.stringValue
+        self.on = Formatting.platformWord(json["on"]?.stringValue)
+    }
+}
+
 /// `GET /api/native/state`.
 public struct BrokerState: Equatable, Sendable {
     /// The broker's clock when it answered (ms), for countdowns that ignore phone clock skew.
     public let now: Int64
     public let pending: [PendingRequest]
+    public let handoffs: [HandoffSummary]
+    public let address: AddressHold?
     public let keyId: String?
     public let apnsConfigured: Bool
     public let apnsRegistered: Bool
@@ -130,6 +189,17 @@ public struct BrokerState: Equatable, Sendable {
         }
         self.now = now
         pending = try items.map(PendingRequest.init(json:))
+        if let rawHandoffs = json["handoffs"] {
+            guard case .array(let handoffItems) = rawHandoffs else { throw StatementError.malformed("handoffs") }
+            handoffs = try handoffItems.map(HandoffSummary.init(json:))
+        } else {
+            handoffs = []
+        }
+        if let rawAddress = json["address"] {
+            address = try AddressHold(json: rawAddress)
+        } else {
+            address = nil
+        }
         keyId = json["device"]?["keyId"]?.stringValue
         apnsConfigured = json["apns"]?["configured"]?.boolValue ?? false
         apnsRegistered = json["apns"]?["registered"]?.boolValue ?? false

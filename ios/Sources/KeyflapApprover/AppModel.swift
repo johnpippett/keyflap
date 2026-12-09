@@ -10,12 +10,22 @@ struct PendingItem: Identifiable, Equatable {
     var id: String { "\(broker.id.uuidString)#\(request.id)" }
 }
 
+/// An open human-check handoff at one paired broker.
+struct HandoffItem: Identifiable, Equatable {
+    let broker: PairedBroker
+    let handoff: HandoffSummary
+    var id: String { "\(broker.id.uuidString)#\(handoff.id)" }
+}
+
 struct BrokerStatus: Equatable {
-    enum Reachability: Equatable { case unknown, online, offline(String), unpaired }
+    enum Reachability: Equatable {
+        case unknown, online, offline(String), unpaired, addressChanged(String)
+    }
     var reachability: Reachability = .unknown
     var lastSeen: Date?
     var apnsConfigured = false
     var apnsRegistered = false
+    var addressHold: AddressHold?
 }
 
 enum ApprovalPhase: Equatable {
@@ -29,6 +39,7 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var brokers: [PairedBroker]
     @Published private(set) var pending: [PendingItem] = []
+    @Published private(set) var handoffs: [HandoffItem] = []
     @Published private(set) var status: [UUID: BrokerStatus] = [:]
     @Published private(set) var history: [HistoryEntry]
     @Published private(set) var active: PendingItem?
@@ -103,12 +114,14 @@ final class AppModel: ObservableObject {
     private func refreshQueue() async -> [PendingItem] {
         guard !brokers.isEmpty else {
             pending = []
+            handoffs = []
             return []
         }
         refreshing = true
         defer { refreshing = false }
         var freshItems: [PendingItem] = []
         var cachedItems: [PendingItem] = []
+        var freshHandoffs: [HandoffItem] = []
         await withTaskGroup(of: (PairedBroker, Result<BrokerState, Error>, Int64).self) { group in
             for b in brokers {
                 let c = client(for: b)
@@ -132,9 +145,14 @@ final class AppModel: ObservableObject {
                     st.lastSeen = Date()
                     st.apnsConfigured = state.apnsConfigured
                     st.apnsRegistered = state.apnsRegistered
+                    st.addressHold = state.address
                     freshItems += state.pending.map { PendingItem(broker: b, request: $0) }
+                    freshHandoffs += state.handoffs.map { HandoffItem(broker: b, handoff: $0) }
                 case .failure(let error):
-                    if case BrokerError.notPaired = error {
+                    st.addressHold = nil
+                    if case BrokerError.addressChanged(let on) = error {
+                        st.reachability = .addressChanged(on)
+                    } else if case BrokerError.notPaired = error {
                         st.reachability = .unpaired
                     } else {
                         st.reachability = .offline(Self.describe(error))
@@ -148,12 +166,14 @@ final class AppModel: ObservableObject {
         let pairedIds = Set(brokers.map(\.id))
         freshItems.removeAll { !pairedIds.contains($0.broker.id) }
         cachedItems.removeAll { !pairedIds.contains($0.broker.id) }
+        freshHandoffs.removeAll { !pairedIds.contains($0.broker.id) }
         let items = (freshItems + cachedItems).sorted { $0.request.createdAt < $1.request.createdAt }
         let newIds = Set(items.map(\.id))
         for gone in pending where !newIds.contains(gone.id) && !decidedHere.contains(gone.id) {
             record(gone, .expired)
         }
         pending = items
+        handoffs = freshHandoffs
         return freshItems
     }
 
@@ -183,7 +203,7 @@ final class AppModel: ObservableObject {
 
     /// Approve: fetch the statement, check it against what is on screen, sign it with the
     /// Secure Enclave key (Face ID), send the signature. The broker's signer verifies it.
-    func approve(_ item: PendingItem, phase: @escaping (ApprovalPhase) -> Void) async {
+    func approve(_ item: PendingItem, keepSignedIn: Bool = false, phase: @escaping (ApprovalPhase) -> Void) async {
         let b = item.broker
         guard let keyData = b.keyData else {
             phase(.failed("This iPhone's approval key is missing. Unpair and pair again."))
@@ -192,8 +212,8 @@ final class AppModel: ObservableObject {
         let c = client(for: b)
         do {
             phase(.checking)
-            let ch = try await c.challenge(id: item.request.id)
-            try verify(ch, for: item)
+            let ch = try await c.challenge(id: item.request.id, keepSignedIn: keepSignedIn)
+            try verify(ch, for: item, keepSignedIn: keepSignedIn)
             phase(.biometry)
             let sig = try await ApprovalKey.sign(
                 ch.statement.nativeSigningBytes, keyData: keyData, reason: Self.reason(for: item.request)
@@ -211,10 +231,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func verify(_ challenge: Challenge, for item: PendingItem) throws {
+    func verify(_ challenge: Challenge, for item: PendingItem, keepSignedIn: Bool = false) throws {
         try StatementCheck.verify(
             challenge.statement, for: item.request, descriptor: challenge.descriptor,
-            brokerOrigin: item.broker.origin, now: Self.nowMs
+            brokerOrigin: item.broker.origin, now: Self.nowMs, keepSignedIn: keepSignedIn
         )
     }
 
@@ -230,7 +250,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func decisionProblem(_ error: Error) -> String {
+    static func decisionProblem(_ error: Error) -> String {
         if let statement = error as? StatementError {
             switch statement {
             case .unknownField: return "Update Keyflap to review this request."
@@ -242,6 +262,9 @@ final class AppModel: ObservableObject {
             switch broker {
             case .gone, .server(_, "expired"): return "This request has ended."
             case .notPaired: return "Pair this iPhone with the broker again."
+            case .addressChanged(let on): return Formatting.addressChangedText(on: on)
+            case .server(_, "approver_address_unverified"):
+                return "Keyflap can't check the approval address right now. Try again in a moment."
             default: return "The broker refused the decision."
             }
         }
@@ -320,6 +343,7 @@ final class AppModel: ObservableObject {
         brokers.removeAll { $0.id == broker.id }
         status[broker.id] = nil
         pending.removeAll { $0.broker.id == broker.id }
+        handoffs.removeAll { $0.broker.id == broker.id }
         LocalStore.saveBrokers(brokers)
         return note
     }

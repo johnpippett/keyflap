@@ -1161,11 +1161,14 @@ target has never been compiled or run on a device.*
   native device in `devices.json`, hashed like the cookie; a cookie never works as a
   bearer token or vice versa), JSON only, 16 KiB, Host check; no Origin needed (no ambient
   credential, so no CSRF), but a browser Origin other than the approver's is refused.
-  `state` returns only the display fields (invariant 5), the request's expiry and the
-  broker's clock; `challenge` returns the statement (fixed then, as for passkeys) and, for
-  "add a phone", the new key's descriptor. A device can approve only with its own key.
-  Deny needs only the token. A denial cannot permit a sign-in. `unpair` drops the device
-  and untrusts its key unless it is the last phone (`last_approver_needs_admin`, as before).
+  `state` returns only the display fields (invariant 5), the request's expiry, open human-check
+  handoffs (`{id, host, agentName}`, never in `pending`), any paused approval-address warning,
+  and the broker's clock; `challenge` returns the statement (fixed then, as for passkeys, with
+  `keepSignedIn` only when offered and chosen) and, for "add a phone", the new key's descriptor.
+  A latched approval address returns `401 approver_address_changed` (`{on}`) to paired native
+  tokens. A device can approve only with its own key. Deny needs only the token. A denial cannot
+  permit a sign-in. `unpair` drops the device and untrusts its key unless it is the last phone
+  (`last_approver_needs_admin`, as before).
 - **Push: APNs** (`packages/approver/src/apns.ts`, node:http2 + node:crypto): token auth
   with the owner's .p8 (ES256 JWT, `kid` + `iss` + `iat`, cached 50 min, dropped on
   `ExpiredProviderToken`), topic = bundle id, sandbox or production per device (the app
@@ -1578,9 +1581,10 @@ target has never been compiled or run on a device.*
   accepted that approval (with the first released secret or the signature), the same way
   as a grant. The signer checks the field's shape and refuses it on a grant use; its
   signature covers it, so an approval altered after the phone signed is refused (tested).
-  No MCP tool takes it (schemas are strict). The native app can't offer it yet: the native
-  state drops the offer, native statements never carry it, and the Swift statement parser
-  refuses it as an unknown field (tested in `KeyflapApproverCore`, swift 6.2 container).
+  No MCP tool takes it (schemas are strict). The native iOS app mirrors this flow: `/api/native/state`
+  exposes `display.keepSignedInSite`, the request sheet renders an unticked toggle, `/api/native/challenge`
+  accepts `keepSignedIn: true` only when offered, and `StatementCheck` in `KeyflapApproverCore`
+  verifies that `keepSignedIn` matches the offered site and user toggle (and refuses it otherwise).
 - **Known limits.**
   - The live view is JPEG screenshots at up to 4 per second: fine for a checkbox, slider or
     image grid, laggy for anything animated.
@@ -2115,9 +2119,11 @@ The app uses Keyflap colors, fonts, and icon with the native navigation and requ
 Only the **Approve** and **Deny** buttons start a decision in the sheet. The app keeps the
 reviewed request in place while it sends the decision, so a notification cannot replace it.
 
-The sheet renders known display fields only. For an unknown field or request type, the app
+The sheet renders known display fields only (including the unchecked "Keep me signed in"
+opt-in when offered on a high-risk sign-in). For an unknown field or request type, the app
 permits denial but not approval. Decision errors use app text, not text from a broker
-challenge or response. The web approver is unchanged.
+challenge or response. Home surfaces address-hold or address-changed banners and steel
+`LIVE` handoff cards (zero blue) that open `/handoff` in Safari. The web approver is unchanged.
 
 ## Brand and the phone approver's look (2026-10-22)
 

@@ -13,6 +13,7 @@ struct RequestSheet: View {
 
     @State private var phase: ApprovalPhase = .idle
     @State private var decision: Decision?
+    @State private var keepSignedIn = false
 
     private enum Decision { case approve, deny }
 
@@ -27,6 +28,7 @@ struct RequestSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         header
+                        addressHoldBanner
                         switch request.kind {
                         case .credential(let display): credential(display)
                         case .pair(let pairRequest): pair(pairRequest)
@@ -142,6 +144,19 @@ struct RequestSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.notice.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .combine)
+        }
+
+        if let keepSite = d.keepSignedInSite {
+            Card {
+                Toggle(isOn: $keepSignedIn) {
+                    Text(Formatting.keepSignedInText(site: keepSite))
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.paper)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .tint(Theme.blue)
+                .disabled(deciding || ended)
+            }
         }
 
         if !d.extra.isEmpty {
@@ -286,7 +301,7 @@ struct RequestSheet: View {
                 if result { model.closeReview() }
             }
             if choice == .approve {
-                await model.approve(item) { phase = $0 }
+                await model.approve(item, keepSignedIn: keepSignedIn) { phase = $0 }
                 if case .failed(let message) = phase { phase = .failed("Not approved: \(message)") }
             } else if let message = await model.deny(item) {
                 phase = .failed("Not denied: \(message)")
@@ -297,6 +312,24 @@ struct RequestSheet: View {
                 // Keep the original confirmation visible before returning to the request list.
                 try? await Task.sleep(for: .milliseconds(1300))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var addressHoldBanner: some View {
+        let st = model.status[item.broker.id]
+        if case .addressChanged(let on) = st?.reachability {
+            AddressBanner(
+                title: "Approval address changed",
+                message: Formatting.addressChangedText(on: on),
+                inverted: true
+            )
+        } else if let hold = st?.addressHold {
+            AddressBanner(
+                title: "Approvals paused",
+                message: Formatting.addressUnverifiedText(on: hold.on),
+                inverted: false
+            )
         }
     }
 

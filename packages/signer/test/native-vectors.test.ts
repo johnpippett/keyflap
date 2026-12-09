@@ -79,6 +79,19 @@ function statements(): { name: string; statement: ApprovalStatement }[] {
       statement: { ...base, grant: { agentId: 'agt_123', until: base.issuedAt + 30 * 60_000 } },
     },
     {
+      name: 'keepSignedIn (high-risk sign-in opt-in)',
+      statement: {
+        ...base,
+        kind: 'fill',
+        rpId: 'bank.example',
+        verifiedOrigin: 'https://login.bank.example',
+        credentialId: 'proton-pass:share:bank',
+        clientDataHash: sha256B64url(fillScope(['password'])),
+        strong: true,
+        keepSignedIn: { site: 'bank.example' },
+      },
+    },
+    {
       name: 'approver.add',
       statement: {
         ...base,

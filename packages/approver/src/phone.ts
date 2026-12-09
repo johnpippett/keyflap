@@ -762,29 +762,37 @@ export class PhoneApprover implements Approver, HandoffSurface {
     }
   }
 
-  private async state(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const d = await this.device(req);
-    const pending = [...this.pending.values()]
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .map((p) => ({ id: p.id, createdAt: p.createdAt, ...p.view }));
+  private visibleHandoffs() {
     const port = this.handoffs;
-    const handoffs = (port?.list() ?? [])
+    return (port?.list() ?? [])
       .filter((v) => v.withSignIn !== true || port?.controller(v.id) !== null)
       .map((v) => ({
         id: v.id,
         host: v.host,
         agentName: v.agentName,
       }));
+  }
+
+  private pausedAddress() {
     const a = this.addressState;
+    return a.kind === 'paused' && addressPhase(a, this.now()) === 'paused'
+      ? { kind: a.kind, detail: a.detail, on: this.platformWord }
+      : undefined;
+  }
+
+  private async state(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const d = await this.device(req);
+    const pending = [...this.pending.values()]
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((p) => ({ id: p.id, createdAt: p.createdAt, ...p.view }));
+    const address = this.pausedAddress();
     this.send(res, 200, {
       now: this.now(),
       pending,
-      handoffs,
+      handoffs: this.visibleHandoffs(),
       vapidPublicKey: this.vapid.publicKey,
       push: d.push !== undefined,
-      ...(a.kind === 'paused' && addressPhase(a, this.now()) === 'paused'
-        ? { address: { kind: a.kind, detail: a.detail, on: this.platformWord } }
-        : {}),
+      ...(address ? { address } : {}),
     });
   }
 
@@ -989,13 +997,7 @@ export class PhoneApprover implements Approver, HandoffSurface {
     return p;
   }
 
-  private async challenge(
-    req: IncomingMessage,
-    res: ServerResponse,
-    body: Record<string, unknown>,
-  ): Promise<void> {
-    const p = await this.pendingFor(req, body.id);
-    this.requireAddressOk();
+  private parseKeepSignedIn(p: Pending, body: Record<string, unknown>): boolean {
     const keep = body.keepSignedIn;
     if (keep !== undefined && typeof keep !== 'boolean') throw new HttpError(400, 'bad_keep');
     if (
@@ -1004,13 +1006,24 @@ export class PhoneApprover implements Approver, HandoffSurface {
     ) {
       throw new HttpError(400, 'keep_not_offered');
     }
+    return keep === true;
+  }
+
+  private async challenge(
+    req: IncomingMessage,
+    res: ServerResponse,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    const p = await this.pendingFor(req, body.id);
+    this.requireAddressOk();
+    const keepSignedIn = this.parseKeepSignedIn(p, body);
     let keys = await this.trustedKeys();
     if (p.handoff) {
       const d = await this.device(req);
       keys = keys.filter((k) => k.credentialId === d.credentialId);
       if (keys.length === 0) throw new HttpError(403, 'unknown_approver');
     }
-    const statement = p.makeStatement(this.now(), { keepSignedIn: keep === true });
+    const statement = p.makeStatement(this.now(), { keepSignedIn });
     p.state = nextCardState(p.state, { kind: 'challenge', statement }) ?? p.state;
     this.send(res, 200, {
       statement,
@@ -1101,7 +1114,12 @@ export class PhoneApprover implements Approver, HandoffSurface {
   private async nativeDevice(req: IncomingMessage): Promise<Device> {
     const m = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '');
     const d = m ? this.devices.byToken(m[1], 'native') : undefined;
-    if (!d) throw new HttpError(401, 'not_paired');
+    if (!d) {
+      if (m && this.addressState.kind === 'latched') {
+        throw new HttpError(401, ADDRESS_REFUSAL.latched, { on: this.platformWord });
+      }
+      throw new HttpError(401, 'not_paired');
+    }
     return this.stillTrusted(d);
   }
 
@@ -1114,15 +1132,16 @@ export class PhoneApprover implements Approver, HandoffSurface {
         id: p.id,
         createdAt: p.createdAt,
         expiresAt: p.expiresAt,
-        ...(p.view.kind === 'credential'
-          ? { kind: p.view.kind, display: withoutKeepOffer(p.view.display) }
-          : p.view),
+        ...(p.view.kind === 'credential' ? { kind: p.view.kind, display: p.view.display } : p.view),
       }));
+    const address = this.pausedAddress();
     this.send(res, 200, {
       now: this.now(),
       pending,
+      handoffs: this.visibleHandoffs(),
       device: { id: d.id, keyId: d.credentialId },
       apns: { configured: this.opts.apns !== undefined, registered: d.apns !== undefined },
+      ...(address ? { address } : {}),
     });
   }
 
@@ -1233,7 +1252,8 @@ export class PhoneApprover implements Approver, HandoffSurface {
   ): Promise<void> {
     const { p } = await this.nativePending(req, body.id);
     this.requireAddressOk();
-    const statement = p.makeStatement(this.now());
+    const keepSignedIn = this.parseKeepSignedIn(p, body);
+    const statement = p.makeStatement(this.now(), { keepSignedIn });
     p.state = nextCardState(p.state, { kind: 'challenge', statement }) ?? p.state;
     this.send(res, 200, { statement, descriptor: p.descriptor ?? null });
   }
@@ -1565,11 +1585,6 @@ export class PhoneApprover implements Approver, HandoffSurface {
     });
     this.send(res, 200, { ok: true });
   }
-}
-
-function withoutKeepOffer(d: ApprovalRequest['display']): ApprovalRequest['display'] {
-  const { keepSignedInSite: _offer, ...rest } = d;
-  return rest;
 }
 
 export function checkCode(descriptor: string): string {
