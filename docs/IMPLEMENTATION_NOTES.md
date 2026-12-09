@@ -211,8 +211,8 @@ the older runtime without a data migration, but reintroduces its security exposu
   `packages/core/test/inv6-native-approver.e2e.test.ts` (+ `approver/test/native-api.test.ts`,
   `apns.test.ts`, `qr.test.ts`; cross-language vectors `signer/test/native-vectors.test.ts`
   and `ios/KeyflapApproverCore/Tests`, run on Linux in a swift container). Not yet verified:
-  the app target's compile (needs the iOS SDK: the macOS workflow `ios/ci/ios.yml`, not
-  yet installed, or xtool with the owner's Xcode .xip) and a run on a device.
+  the app target's compile (needs the iOS SDK: the macOS workflow `.github/workflows/ios.yml`,
+  or xtool with the owner's Xcode .xip) and a run on a device.
 - **Sessions plan P1 done** (`SESSIONS_PLAN.md` section 1): the honest `challenge` outcome
   for password fills and the agent's `humanCheck` flag. Details: "Human-check detection"
   below. Tests: `core/test/challenge.test.ts`, `core/test/fill-challenge.e2e.test.ts`
@@ -1193,10 +1193,11 @@ and has not been verified on a device.*
   The QR holds the same `https://<origin>/pair#<code>` link the web page uses.
 - **Build layout**: `ios/KeyflapApproverCore` (Foundation only; Linux + macOS tests),
   `ios/` (xtool package: one library product with `@main`, `xtool.yml`, Info.plist,
-  entitlements with `aps-environment`), `ios/xcode/project.yml` (XcodeGen, same shape as
-  xtool's generated project) for CI and TestFlight. The CI workflows are in `ios/ci/`
-  because this machine's token can't push `.github/workflows/` (needs the `workflow`
-  scope); the owner copies them (docs/integrations/ios-app.md). The XcodeGen spec was
+  entitlements: `KeyflapApprover-free.entitlements` by default, `KeyflapApprover.entitlements`
+  with `aps-environment` for the paid program), `ios/xcode/project.yml` (XcodeGen, same shape
+  as xtool's generated project) for CI and local Xcode builds. The unsigned CI workflow is
+  `.github/workflows/ios.yml`; only the dormant TestFlight template stays in `ios/ci/`
+  (docs/integrations/ios-app.md). The XcodeGen spec was
   generated on Linux (XcodeGen built in a swift container); the app's Swift was reviewed but
   never compiled here.
 
