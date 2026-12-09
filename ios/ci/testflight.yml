@@ -60,7 +60,7 @@ jobs:
           xcodegen generate
           xcodebuild archive -quiet \
             -project KeyflapApprover.xcodeproj \
-            -scheme KeyflapApprover \
+            -scheme KeyflapApproverApp \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/Keyflap.xcarchive \
