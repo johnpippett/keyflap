@@ -64,6 +64,7 @@ describe('intent guard AgentPort hooks and invariants', () => {
           rawArgmax: 'INJECTION',
           escalatedFailClosed: false,
           latencyMs: 3.1,
+          windows: 1,
         };
       },
       async scoreAction(input): Promise<HeadBEvaluation> {
@@ -91,7 +92,7 @@ describe('intent guard AgentPort hooks and invariants', () => {
         body: `<!doctype html><title>Guard Test</title><body>
           <label>Username <input id="user" type="text"></label>
           <label>Secret <input id="pw" type="password" value="super-secret-pw-1234"></label>
-          <button id="go">Continue</button>
+          <button id="go" style="cursor:pointer">Continue</button>
           <p id="status">idle</p>
           <script>document.getElementById('go').onclick = () => { document.getElementById('status').textContent = 'clicked'; };</script>
         </body>`,
@@ -104,6 +105,9 @@ describe('intent guard AgentPort hooks and invariants', () => {
     expect(snap.guardInjection).toBeUndefined();
     expect(snap.snapshot).not.toContain(GUARD_INJECTION_BANNER);
     expect(seenHeadA[0]).not.toContain('super-secret-pw-1234');
+    expect(snap.snapshot).toMatch(/button "Continue" \[ref=r_[0-9a-f]{8}\] \[cursor=pointer\]/);
+    expect(seenHeadA[0]).toContain('button "Continue"');
+    expect(seenHeadA[0]).not.toMatch(/\[ref=|\[cursor=/);
 
     await port.type({ css: '#user' }, 'typed-username-secret-check');
     await port.click({ css: '#go' });
@@ -140,6 +144,7 @@ describe('intent guard AgentPort hooks and invariants', () => {
           rawArgmax: injected ? 'INJECTION' : 'BENIGN',
           escalatedFailClosed: false,
           latencyMs: 4.0,
+          windows: 1,
         };
       },
       async scoreAction(input): Promise<HeadBEvaluation> {

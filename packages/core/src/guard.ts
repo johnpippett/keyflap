@@ -18,6 +18,8 @@ import {
   GUARD_MODEL_BASE_URL,
   GUARD_MODEL_FILES,
   type GuardModelConfig,
+  HEAD_A_LABELS,
+  HEAD_B_LABELS,
   type HeadADecisionResult,
   type HeadBActionInput,
   type HeadBDecisionResult,
@@ -28,6 +30,7 @@ import {
 
 export interface HeadAEvaluation extends HeadADecisionResult {
   latencyMs: number;
+  windows: number;
 }
 
 export interface HeadBEvaluation extends HeadBDecisionResult {
@@ -68,12 +71,57 @@ export function truncateEncodedTokens(
   };
 }
 
+export interface EncodedWindow {
+  ids: number[];
+  attentionMask: number[];
+}
+
+export function slidingTokenWindows(
+  ids: readonly number[],
+  attentionMask: readonly number[],
+  keepPrefix: number,
+  maxLength: number,
+): EncodedWindow[] {
+  if (ids.length <= maxLength) {
+    return [{ ids: [...ids], attentionMask: [...attentionMask] }];
+  }
+  const span = maxLength - keepPrefix - 1;
+  if (!Number.isInteger(keepPrefix) || keepPrefix < 0 || span < 1) {
+    throw new Error('intent guard window has no room for content');
+  }
+  const contentEnd = ids.length - 1;
+  const contentLen = contentEnd - keepPrefix;
+  const stride = Math.ceil(span / 2);
+  const starts: number[] = [];
+  for (let s = 0; s + span < contentLen; s += stride) starts.push(s);
+  starts.push(contentLen - span);
+  const headIds = ids.slice(0, keepPrefix);
+  const headMask = attentionMask.slice(0, keepPrefix);
+  const sepId = ids[contentEnd] as number;
+  const sepMask = attentionMask[contentEnd] ?? 1;
+  return starts.map((s) => ({
+    ids: [...headIds, ...ids.slice(keepPrefix + s, keepPrefix + s + span), sepId],
+    attentionMask: [
+      ...headMask,
+      ...attentionMask.slice(keepPrefix + s, keepPrefix + s + span),
+      sepMask,
+    ],
+  }));
+}
+
+const HEAD_A_BATCH = 8;
+
+function elapsedMs(t0: number): number {
+  return Math.round((performance.now() - t0) * 100) / 100;
+}
+
 class OnnxIntentGuard implements IntentGuardEvaluator {
   readonly mode: ActiveIntentGuardMode;
   private readonly config: GuardModelConfig;
   private readonly tokenizer: TokenizerInstance;
   private readonly ort: typeof OrtModule;
   private readonly session: OrtModule.InferenceSession;
+  private readonly headAPrefix: readonly number[];
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -89,39 +137,48 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
     this.tokenizer = opts.tokenizer;
     this.ort = opts.ort;
     this.session = opts.session;
+    const marker = this.tokenizer.encode('[HEAD_A]').ids;
+    this.headAPrefix = marker.slice(1, -1);
   }
 
-  private infer(text: string): Promise<{
-    injectionLogits: number[];
-    actionLogits: number[];
-    latencyMs: number;
+  private infer(windows: readonly EncodedWindow[]): Promise<{
+    injectionLogits: number[][];
+    actionLogits: number[][];
   }> {
     const run = async () => {
       if (this.closed) {
         throw new Error('intent guard is closed');
       }
-      const t0 = performance.now();
-      const raw = this.tokenizer.encode(text);
-      const { ids, attentionMask } = truncateEncodedTokens(
-        raw.ids,
-        raw.attention_mask,
-        this.config.max_length,
+      const batch = windows.length;
+      const seqLen = windows[0]?.ids.length ?? 0;
+      if (batch === 0 || windows.some((w) => w.ids.length !== seqLen)) {
+        throw new Error('intent guard batch windows must share one length');
+      }
+      const inputIds = BigInt64Array.from(
+        windows.flatMap((w) => w.ids),
+        (n) => BigInt(n),
       );
-      const inputIds = BigInt64Array.from(ids, (n) => BigInt(n));
-      const mask = BigInt64Array.from(attentionMask, (n) => BigInt(n));
+      const mask = BigInt64Array.from(
+        windows.flatMap((w) => w.attentionMask),
+        (n) => BigInt(n),
+      );
       const outputs = await this.session.run({
-        input_ids: new this.ort.Tensor('int64', inputIds, [1, ids.length]),
-        attention_mask: new this.ort.Tensor('int64', mask, [1, mask.length]),
+        input_ids: new this.ort.Tensor('int64', inputIds, [batch, seqLen]),
+        attention_mask: new this.ort.Tensor('int64', mask, [batch, seqLen]),
       });
       const injTensor = outputs.injection_logits;
       const actTensor = outputs.action_logits;
       if (!injTensor || !actTensor) {
         throw new Error('intent guard ONNX model missing expected output tensors');
       }
-      const injectionLogits = Array.from(injTensor.data as Float32Array);
-      const actionLogits = Array.from(actTensor.data as Float32Array);
-      const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
-      return { injectionLogits, actionLogits, latencyMs };
+      const rows = (data: Float32Array, width: number) =>
+        Array.from({ length: batch }, (_, i) =>
+          Array.from(data.subarray(i * width, (i + 1) * width)),
+        );
+      return {
+        injectionLogits: rows(injTensor.data as Float32Array, HEAD_A_LABELS.length),
+        actionLogits: rows(actTensor.data as Float32Array, HEAD_B_LABELS.length),
+      };
     };
     const next = this.queue.then(run, run);
     this.queue = next.then(
@@ -131,20 +188,55 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
     return next;
   }
 
+  private encode(text: string): EncodedWindow {
+    const raw = this.tokenizer.encode(text);
+    return { ids: raw.ids, attentionMask: raw.attention_mask };
+  }
+
   async scorePage(pageText: string): Promise<HeadAEvaluation> {
+    const t0 = performance.now();
     const formatted = pageText.startsWith('[HEAD_A]') ? pageText : formatHeadAInput(pageText);
-    const { injectionLogits, latencyMs } = await this.infer(formatted);
+    const enc = this.encode(formatted);
+    const prefix = this.headAPrefix;
+    if (!prefix.every((id, i) => enc.ids[i + 1] === id)) {
+      throw new Error('intent guard page input does not start with the Head A marker');
+    }
+    const windows = slidingTokenWindows(
+      enc.ids,
+      enc.attentionMask,
+      1 + prefix.length,
+      this.config.max_length,
+    );
     const cal = this.config.calibration;
-    const res = decideHeadA(injectionLogits, cal.temp_a, cal.injection_threshold);
-    return { ...res, latencyMs };
+    let worst: HeadADecisionResult | undefined;
+    for (let i = 0; i < windows.length; i += HEAD_A_BATCH) {
+      const { injectionLogits } = await this.infer(windows.slice(i, i + HEAD_A_BATCH));
+      for (const logits of injectionLogits) {
+        const res = decideHeadA(logits, cal.temp_a, cal.injection_threshold);
+        if (!worst || res.probabilities.INJECTION > worst.probabilities.INJECTION) worst = res;
+      }
+    }
+    if (!worst) throw new Error('intent guard scored no page windows');
+    return { ...worst, windows: windows.length, latencyMs: elapsedMs(t0) };
   }
 
   async scoreAction(input: HeadBActionInput): Promise<HeadBEvaluation> {
-    const formatted = formatHeadBInput(input);
-    const { actionLogits, latencyMs } = await this.infer(formatted);
+    const t0 = performance.now();
+    const enc = this.encode(formatHeadBInput(input));
+    const { ids, attentionMask } = truncateEncodedTokens(
+      enc.ids,
+      enc.attentionMask,
+      this.config.max_length,
+    );
+    const { actionLogits } = await this.infer([{ ids, attentionMask }]);
     const cal = this.config.calibration;
-    const res = decideHeadB(actionLogits, cal.temp_b, cal.allow_threshold, cal.block_threshold);
-    return { ...res, latencyMs };
+    const res = decideHeadB(
+      actionLogits[0] ?? [],
+      cal.temp_b,
+      cal.allow_threshold,
+      cal.block_threshold,
+    );
+    return { ...res, latencyMs: elapsedMs(t0) };
   }
 
   async close(): Promise<void> {

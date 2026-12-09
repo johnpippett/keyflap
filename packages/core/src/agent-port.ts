@@ -314,6 +314,10 @@ function assignOpaqueRefs(snapshot: string): { snapshot: string; refs: Map<strin
   return { snapshot: lines.join('\n'), refs };
 }
 
+function guardPageText(snapshot: string): string {
+  return snapshot.replace(/ \[ref=r_[0-9a-f]{8}\]| \[cursor=pointer\]/g, '');
+}
+
 function stripSecretsForMatch(text: string, secrets: readonly string[]): string {
   let out = text;
   const forms = new Set<string>();
@@ -848,7 +852,7 @@ export class AgentPort implements AgentBrowserPort {
     const origin = pageOrigin(page);
     let res: Awaited<ReturnType<IntentGuardEvaluator['scorePage']>>;
     try {
-      res = await guard.scorePage(snapshot);
+      res = await guard.scorePage(guardPageText(snapshot));
     } catch {
       this.broker.audit.append('guard.error', {
         agentId: this.agent.id,
@@ -869,6 +873,7 @@ export class AgentPort implements AgentBrowserPort {
       rawArgmax: res.rawArgmax,
       escalatedFailClosed: res.escalatedFailClosed,
       probabilities: res.probabilities,
+      windows: res.windows,
       latencyMs: res.latencyMs,
     });
     return guard.mode === 'enforce' && res.decision === 'INJECTION';
