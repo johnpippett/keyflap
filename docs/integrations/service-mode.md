@@ -78,7 +78,8 @@ You need Linux on x86_64 or aarch64 with systemd ≥ 250 (`systemd-creds`) and `
 bundled Node.js needs `libatomic.so.1`: install `libatomic1` on Debian or Ubuntu, or `libatomic`
 on Fedora and Arch. You also need Xvfb unless you install with `--headless`.
 The installer checks these prerequisites before it changes the system. It downloads Chromium
-1255 for your architecture. The release tarball already contains Node.js 26.14.0.
+1255 for your architecture. The release tarball already contains Node.js 26.14.0 and the
+optional intent guard model.
 
 Set up the phone approver origin first (example: Tailscale; see
 [phone-approver.md](phone-approver.md)):
@@ -310,6 +311,14 @@ key and the database (see "Upgrading" above). It issues a fresh host token each 
   sudo keyflap status [--json]
   sudo keyflap audit verify|tail …
   ```
+
+  The intent guard model ships inside every release. The installer copies it to
+  `/opt/keyflap/guard` (root-owned) and checks its SHA-256 digests; the broker checks them
+  again on every load. `sudo keyflap guard status` shows `installed and SHA-256 verified`
+  straight after an install, and `sudo keyflap guard enable` (audit mode first, `--enforce`
+  to block) works offline. `sudo keyflap guard install` is for repairs and overrides: with no
+  flags it only confirms a verified model, and with `--model-dir DIR` or `--url URL` it replaces
+  it with a model that passes the same checks. The guard stays off until you enable it.
 
   As your own user (or any agent) these fail with "root-only: run this with sudo". If the audit
   log can't record an admin request, the request is refused ("refused: the audit log could not

@@ -1,13 +1,23 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseCli } from '../src/args.ts';
 import {
+  bundledGuardModelDir,
   guardDisable,
   guardEnable,
   guardInstall,
   guardStatus,
   readDevGuardConfig,
+  resolveDevGuardModelDir,
   serviceGuardDisable,
   serviceGuardEnable,
   serviceGuardInstall,
@@ -305,3 +315,121 @@ describe('guard CLI commands (dev and service mode)', () => {
     },
   );
 });
+
+describe('the guard model that a release ships beside app/', () => {
+  it('is looked for only beside a built bundle, never beside a git checkout', () => {
+    const root = mkTemp();
+    const checkout = join(root, 'repo');
+    const bundle = join(root, 'opt', 'app');
+    mkdirSync(checkout, { recursive: true });
+    mkdirSync(bundle, { recursive: true });
+    writeFileSync(join(bundle, 'REVISION'), 'abc\n');
+
+    expect(bundledGuardModelDir(checkout)).toBeNull();
+    expect(bundledGuardModelDir(bundle)).toBe(join(root, 'opt', 'guard'));
+  });
+
+  it('names the data dir copy when no verified model exists, so status says where install puts it', () => {
+    const dataDir = mkTemp();
+    const bundled = join(mkTemp(), 'guard');
+    mkdirSync(bundled);
+    writeFileSync(join(bundled, 'guard-int8.onnx'), 'not the pinned model');
+
+    expect(resolveDevGuardModelDir(dataDir, bundled)).toBe(join(dataDir, 'guard'));
+    expect(resolveDevGuardModelDir(dataDir, null)).toBe(join(dataDir, 'guard'));
+  });
+});
+
+const shippedModelDir = process.env.KEYFLAP_GUARD_MODEL_DIR ?? '';
+const hasShippedModel =
+  shippedModelDir.length > 0 && existsSync(join(shippedModelDir, 'guard-int8.onnx'));
+
+function copyModel(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const f of readdirSync(from)) copyFileSync(join(from, f), join(to, f));
+}
+
+const noNetwork: typeof fetch = async () => {
+  throw new Error('the release already carries the model: nothing may be downloaded');
+};
+
+describe.runIf(hasShippedModel)(
+  'guard CLI with the model a release ships (real KEYF-33 bundle)',
+  () => {
+    it('dev: status, enable and install use the shipped model with no download, and install is then a no-op', async () => {
+      const dataDir = mkTemp();
+      const bundled = join(mkTemp(), 'guard');
+      copyModel(shippedModelDir, bundled);
+
+      const status = guardStatus({ dataDir, json: true, bundledDir: bundled }, () => {});
+      expect(status.verified).toBe(true);
+      expect(status.modelDir).toBe(bundled);
+
+      guardEnable({ dataDir, mode: 'audit', bundledDir: bundled }, () => {});
+      expect(readDevGuardConfig(dataDir)).toEqual({ mode: 'audit', modelDir: bundled });
+
+      let out = '';
+      await guardInstall({ dataDir, bundledDir: bundled, fetchImpl: noNetwork }, (t) => {
+        out += t;
+      });
+      expect(out).toContain('SHA-256 verified');
+      expect(existsSync(join(dataDir, 'guard', 'guard-int8.onnx'))).toBe(true);
+
+      out = '';
+      await guardInstall({ dataDir, bundledDir: bundled, fetchImpl: noNetwork }, (t) => {
+        out += t;
+      });
+      expect(out).toContain('already installed');
+    });
+
+    it('dev: a damaged shipped model is not used and install fails closed without a source', async () => {
+      const dataDir = mkTemp();
+      const bundled = join(mkTemp(), 'guard');
+      copyModel(shippedModelDir, bundled);
+      writeFileSync(join(bundled, 'tokenizer.json'), 'tampered');
+      const refuse: typeof fetch = async () => new Response('no', { status: 404 });
+
+      expect(guardStatus({ dataDir, json: true, bundledDir: bundled }, () => {}).verified).toBe(
+        false,
+      );
+      expect(() => guardEnable({ dataDir, mode: 'audit', bundledDir: bundled }, () => {})).toThrow(
+        /not ready/,
+      );
+      await expect(
+        guardInstall({ dataDir, bundledDir: bundled, fetchImpl: refuse }, () => {}),
+      ).rejects.toThrow();
+      expect(existsSync(join(dataDir, 'guard', 'guard-int8.onnx'))).toBe(false);
+    });
+
+    it('dev: an explicit --model-dir is never skipped as already installed', async () => {
+      const dataDir = mkTemp();
+      await guardInstall({ dataDir, modelDir: shippedModelDir, bundledDir: null }, () => {});
+      const bad = mkTemp();
+      copyModel(shippedModelDir, bad);
+      writeFileSync(join(bad, 'guard-config.json'), 'tampered');
+
+      await expect(
+        guardInstall({ dataDir, modelDir: bad, bundledDir: null }, () => {}),
+      ).rejects.toThrow(/size mismatch|SHA-256/);
+      expect(guardStatus({ dataDir, json: true, bundledDir: null }, () => {}).verified).toBe(true);
+    });
+
+    it('service: install is a verified no-op when the installer already placed the model', async () => {
+      const dir = mkTemp();
+      copyModel(shippedModelDir, join(dir, 'guard'));
+      const paths: ServicePaths = { ...LINUX_SERVICE_PATHS, prefix: dir };
+      const rootSys: System = { ...realSystem(), uid: 0, gid: 0 };
+      let out = '';
+      await serviceGuardInstall({ paths, sys: rootSys, fetchImpl: noNetwork }, (t) => {
+        out += t;
+      });
+      expect(out).toContain('already installed');
+
+      writeFileSync(join(dir, 'guard', 'tokenizer.json'), 'tampered');
+      const refuse: typeof fetch = async () => new Response('no', { status: 404 });
+      await expect(
+        serviceGuardInstall({ paths, sys: rootSys, fetchImpl: refuse }, () => {}),
+      ).rejects.toThrow();
+    });
+  },
+);

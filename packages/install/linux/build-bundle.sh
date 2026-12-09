@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # Stages the broker's code for install.sh, as your own user (no root).
 #
-#   build-bundle.sh OUT_DIR
+#   build-bundle.sh [--guard-model-dir DIR] [--guard-cache DIR] OUT_DIR
 #     OUT_DIR/app/  package.json, lockfile, packages/*/{package.json,src}, docs, and production
 #                   node_modules (pnpm --prod --offline from your store; no install scripts run).
+#     OUT_DIR/guard/  the intent guard model (guard-int8.onnx, tokenizer.json, guard-config.json),
+#                   checked against the SHA-256 pins in runtime-pins.sh. It comes from
+#                   --guard-model-dir (or $KEYFLAP_GUARD_MODEL_DIR), else the cache
+#                   (~/.cache/keyflap/guard/guard-model-v1, or --guard-cache), else a download
+#                   from the guard-model-v1 GitHub release. A source bundle warns and goes without
+#                   when none of these works; a release build fails.
 #     For a source install: sudo packages/install/linux/install.sh --bundle OUT_DIR …
 #
 #   build-bundle.sh --release OUT_DIR [--version V] [--os linux|darwin|all] [--arch x64|arm64|all]
-#                   [--node-cache DIR] [--launcher FILE]
+#                   [--node-cache DIR] [--launcher FILE] [--guard-model-dir DIR] [--guard-cache DIR]
 #     OUT_DIR/keyflap-V-linux-ARCH.tar.xz (one per arch), OUT_DIR/keyflap-V-darwin-arm64.tar.xz
 #     with --os darwin or all, and OUT_DIR/SHA256SUMS. Each tarball holds keyflap-V-OS-ARCH/ with
 #     install.sh, uninstall.sh, that OS's service files (units and configs; launchd plists and
 #     keyflap-launch, built by packages/install/macos/launcher/build.sh unless --launcher names
 #     a build), the bundle (bundle/app as above) and the pinned Node tarball for that OS and arch
-#     (checked against runtime-pins.sh here and again by install.sh). Chromium is not included:
+#     (checked against runtime-pins.sh here and again by install.sh) and bundle/guard (the
+#     guard model, checked the same way). Chromium is not included:
 #     install.sh fetches Playwright's build for the machine. V defaults to the exact git tag
 #     (vX.Y.Z -> X.Y.Z), else 0.0.0-dev.<commit>. Node tarballs are cached in DIR (default
 #     ~/.cache/keyflap/node) and downloaded from nodejs.org when missing. --arch applies to
@@ -38,6 +45,7 @@ die() { echo "build-bundle: $*" >&2; exit 1; }
 source "$here/runtime-pins.sh"
 
 release=0 out='' version='' arch_opt='' os_opt='' node_cache='' launcher=''
+guard_dir=${KEYFLAP_GUARD_MODEL_DIR:-} guard_cache=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --release) release=1; shift ;;
@@ -46,7 +54,9 @@ while [[ $# -gt 0 ]]; do
     --os) os_opt=${2:?}; shift 2 ;;
     --node-cache) node_cache=${2:?}; shift 2 ;;
     --launcher) launcher=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --guard-model-dir) guard_dir=${2:?}; shift 2 ;;
+    --guard-cache) guard_cache=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [[ -z $out ]] || die "one OUT_DIR only"; out=$1; shift ;;
   esac
@@ -65,6 +75,36 @@ if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
 fi
 [[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH must be seconds since the epoch"
 export SOURCE_DATE_EPOCH
+
+# ---- the guard model: guard/ -----------------------------------------------------------
+# guard_model_dir prints a directory holding the three model files, each checked against
+# runtime-pins.sh. A cache or download only ever receives checked files, so a bad download
+# or a tampered cache entry can never reach a bundle.
+guard_model_dir() {
+  local f cache tag problem
+  if [[ -n $guard_dir ]]; then
+    problem=$(guard_dir_problem "$guard_dir") || die "--guard-model-dir $guard_dir: $problem"
+    printf '%s\n' "$guard_dir"
+    return
+  fi
+  tag=${GUARD_MODEL_BASE_URL##*/}
+  cache=${guard_cache:-${XDG_CACHE_HOME:-$HOME/.cache}/keyflap/guard/$tag}
+  mkdir -p "$cache"
+  for f in $GUARD_MODEL_FILES; do
+    if [[ -f $cache/$f ]] && ! guard_file_problem "$cache" "$f" >/dev/null; then rm -f "$cache/$f"; fi
+    if [[ ! -f $cache/$f ]]; then
+      echo "downloading $f" >&2
+      curl -fsSL --proto '=https' --tlsv1.2 -o "$cache/$f.part" "$GUARD_MODEL_BASE_URL/$f" ||
+        { rm -f "$cache/$f.part"; die "could not download $GUARD_MODEL_BASE_URL/$f (offline? pass --guard-model-dir DIR)"; }
+      mv "$cache/$f.part" "$cache/$f"
+      if ! guard_file_problem "$cache" "$f" >/dev/null; then
+        rm -f "$cache/$f"
+        die "$f from $GUARD_MODEL_BASE_URL does not match the pinned size and SHA-256 (runtime-pins.sh); removed it"
+      fi
+    fi
+  done
+  printf '%s\n' "$cache"
+}
 
 # ---- the bundle: app/ ----------------------------------------------------------------
 build_bundle() { # build_bundle DIR (DIR must not exist)
@@ -104,8 +144,27 @@ build_bundle() { # build_bundle DIR (DIR must not exist)
     die "the bundled Playwright expects another Chromium than $CHROMIUM_REVISION (runtime-pins.sh)"
 
   echo "$revision" >"$dir/app/REVISION"
+
+  # A bundle without a model still installs; guard_src is empty only for a source bundle.
+  if [[ -n $guard_src ]]; then
+    local gf
+    mkdir "$dir/guard"
+    for gf in $GUARD_MODEL_FILES; do cp "$guard_src/$gf" "$dir/guard/$gf"; done
+  fi
   if [[ -n $version ]]; then echo "$version" >"$dir/app/VERSION"; fi
 }
+
+# A release, or a build told where the model is, must carry it; a source bundle for local
+# installs goes without it, with a warning, so building offline from a checkout keeps working.
+guard_src=''
+if [[ $release -eq 1 || -n $guard_dir ]]; then
+  guard_src=$(guard_model_dir) || exit 1
+else
+  guard_src=$(guard_model_dir) || {
+    echo "build-bundle: warning: no guard model in this bundle; run \`keyflap guard install\` after installing, or rebuild with --guard-model-dir DIR" >&2
+    guard_src=''
+  }
+fi
 
 if [[ $release -eq 0 ]]; then
   if [[ -e "$out" ]]; then

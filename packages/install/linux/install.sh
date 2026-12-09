@@ -12,7 +12,9 @@
 #   - root-owned code and runtime in /opt/keyflap: the bundle (the release's bundle/, or
 #     build-bundle.sh output) copied with fresh root-owned inodes, a pinned Node 26 (the
 #     release's tarball or a download, checksum-verified either way, or --node-dir), and
-#     Playwright's Chromium 1255 (playwright install, or --browsers-dir);
+#     Playwright's Chromium 1255 (playwright install, or --browsers-dir); and the intent guard
+#     model in /opt/keyflap/guard (the release's bundle/guard, SHA-256-verified against
+#     runtime-pins.sh here and by every load; off until `sudo keyflap guard enable`);
 #   - secrets as systemd credentials in /etc/keyflap/credentials (root 0700), sealed with
 #     systemd-creds (TPM2 when present, else the host key): the key-store KEK (D1), the
 #     signer channel key and the host token. A plain copy of the host token goes to
@@ -331,6 +333,13 @@ if [[ -z $bundle ]]; then
 elif [[ ! -f $bundle/.keyflap-bundle || ! -f $bundle/app/packages/cli/src/main.ts ]]; then
   problem "--bundle $bundle is not a directory made by build-bundle.sh"
 fi
+# The guard model ships in the bundle; one that fails its pins is refused before anything changes.
+guard_new=0
+if [[ -n $bundle && -d $bundle/guard ]]; then
+  guard_new=1
+  guard_err=$(guard_dir_problem "$bundle/guard") ||
+    problem "the bundle's guard model is damaged ($guard_err): rebuild or download the release again"
+fi
 # Every input root reads must be root-only too (the release dir was checked above).
 for input in "$bundle" "$node_tarball" "$node_dir" "$browsers_dir" "$tls_cert" "$tls_key" "$apns_key" "$op_token_file"; do
   [[ -n $input && -e $input ]] || continue
@@ -543,6 +552,13 @@ while IFS= read -r -d '' link; do
   [[ $target == "$stage/app/"* ]] || die "bundle symlink points outside the app: ${link#"$stage/"}"
 done < <(find "$stage/app" -type l -print0)
 
+if [[ $guard_new -eq 1 ]]; then
+  # Copy the three pinned files only, then check the copy that will be installed.
+  install -d -m 0755 "$stage/guard"
+  for f in $GUARD_MODEL_FILES; do install -m 0644 "$bundle/guard/$f" "$stage/guard/$f"; done
+  guard_err=$(guard_dir_problem "$stage/guard") || die "the copied guard model failed its checksum ($guard_err)"
+fi
+
 if [[ -n $node_dir ]]; then
   cp -rL --no-preserve=ownership "$node_dir" "$stage/node"
 else
@@ -607,7 +623,10 @@ fi
 chown -R root:root "$stage"
 chmod -R u+rwX,go+rX,go-w "$stage"
 find "$stage" -type f -perm /6000 -exec chmod ug-s {} +
-for part in app node browsers; do
+parts=(app node browsers)
+# A bundle from before the model shipped leaves a model installed by hand where it is.
+if [[ $guard_new -eq 1 ]]; then parts+=(guard); fi
+for part in "${parts[@]}"; do
   rm -rf "/opt/keyflap/$part.old"
   [[ -e /opt/keyflap/$part ]] && mv "/opt/keyflap/$part" "/opt/keyflap/$part.old"
   mv "$stage/$part" "/opt/keyflap/$part"

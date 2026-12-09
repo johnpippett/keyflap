@@ -15,7 +15,9 @@
 #     re-setting them);
 #   - root-owned code and runtime in /opt/keyflap: the bundle copied with fresh root-owned
 #     inodes, a pinned Node 26 (checksum-verified), Playwright's Chromium 1255 (the full
-#     browser; it runs headless with its own sandbox on), and keyflap-launch, the small program
+#     browser; it runs headless with its own sandbox on), the intent guard model in
+#     /opt/keyflap/guard (the release's bundle/guard, SHA-256-verified against runtime-pins.sh
+#     here and by every load; off until `sudo keyflap guard enable`), and keyflap-launch, the small program
 #     that hands launchd's sockets to each service the way systemd does. The quarantine
 #     attribute is stripped from every copy before anything in it runs: Gatekeeper blocks a
 #     quarantined binary for good once it tried to exec;
@@ -431,6 +433,13 @@ if [[ -z $bundle ]]; then
 elif [[ ! -f $bundle/.keyflap-bundle || ! -f $bundle/app/packages/cli/src/main.ts ]]; then
   problem "--bundle $bundle is not a directory made by build-bundle.sh"
 fi
+# The guard model ships in the bundle; one that fails its pins is refused before anything changes.
+guard_new=0
+if [[ -n $bundle && -d $bundle/guard ]]; then
+  guard_new=1
+  guard_err=$(guard_dir_problem "$bundle/guard") ||
+    problem "the bundle's guard model is damaged ($guard_err): download the release again"
+fi
 if [[ -z $launcher && -f $here/keyflap-launch ]]; then launcher=$here/keyflap-launch; fi
 if [[ -z $launcher ]]; then
   problem "no keyflap-launch: run this from an extracted release tarball, or pass --launcher FILE (packages/install/macos/launcher/build.sh output)"
@@ -711,6 +720,14 @@ while IFS= read -r link; do
   [[ $target == "$stage/app/"* ]] || die "bundle symlink points outside the app: ${link#"$stage/"}"
 done < <(find "$stage/app" -type l)
 
+if [[ $guard_new -eq 1 ]]; then
+  # Copy the three pinned files only, then check the copy that will be installed.
+  install -d -m 0755 "$stage/guard"
+  for f in $GUARD_MODEL_FILES; do install -m 0644 "$bundle/guard/$f" "$stage/guard/$f"; done
+  dequarantine "$stage/guard"
+  guard_err=$(guard_dir_problem "$stage/guard") || die "the copied guard model failed its checksum ($guard_err)"
+fi
+
 if [[ -n $node_dir ]]; then
   cp -RL "$node_dir" "$stage/node"
 else
@@ -780,7 +797,10 @@ dequarantine "$stage/keyflap-launch"
 chown -R root:wheel "$stage"
 chmod -R u+rwX,go+rX,go-w "$stage"
 find "$stage" -type f \( -perm -4000 -o -perm -2000 \) -exec chmod ug-s {} +
-for part in app node browsers; do
+parts=(app node browsers)
+# A bundle from before the model shipped leaves a model installed by hand where it is.
+if [[ $guard_new -eq 1 ]]; then parts[${#parts[@]}]=guard; fi
+for part in "${parts[@]}"; do
   rm -rf "$prefix/$part.old"
   if [[ -e $prefix/$part ]]; then mv "$prefix/$part" "$prefix/$part.old"; fi
   mv "$stage/$part" "$prefix/$part"

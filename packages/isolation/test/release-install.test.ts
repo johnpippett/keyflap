@@ -38,6 +38,18 @@ describe.skipIf(skipReason !== null || L.os !== 'linux')(
       expect(c.exec(['find', dir, '!', '-user', 'root'], { check: true }).stdout).toBe('');
     });
 
+    it('the release carries the intent guard model and the installer put it in /opt/keyflap/guard, root-owned', () => {
+      const c = host();
+      const files = ['guard-config.json', 'guard-int8.onnx', 'tokenizer.json'];
+      const inRelease = c.exec(['ls', `/root/release/${r?.name}/bundle/guard`], { check: true });
+      expect(inRelease.stdout.trim().split('\n')).toEqual(files);
+      const installed = c.exec(['find', '/opt/keyflap/guard', '-printf', '%f %u:%g %m\n'], {
+        check: true,
+      }).stdout;
+      expect(installed).toContain('guard root:root 755');
+      for (const f of files) expect(installed).toContain(`${f} root:root 644`);
+    });
+
     it('Xvfb is the default: missing Xvfb fails the preflight clearly and changes nothing', () => {
       expect(r?.noXvfb.status).toBe(1);
       const err = r?.noXvfb.stderr ?? '';

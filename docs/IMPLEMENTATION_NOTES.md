@@ -10,6 +10,41 @@ from or tightens the design. Keep this current.
 - **Runtime hooks and boundaries (`packages/core/src/agent-port.ts`).** Guard inference runs inside `@aab/core` via `onnxruntime-web` (single-threaded WASM, cross-platform for single-runner `--ignore-scripts` bundles) and `@huggingface/tokenizers`. `packages/signer` keeps zero external npm dependencies (`check-boundaries.ts`). In `audit` and `enforce` modes, Head A inspects the already-redacted and scrubbed `browser_snapshot` output (`enforce` tags `INJECTION` with `[keyflap-guard: possible prompt injection detected in page content]`), and Head B scores `browser_open`, `browser_click`, and `browser_type` against the trusted out-of-band live intent from `IntentStore`, verified page/target origin, compact sanitized step history (never typed field values or secrets), and trusted-side target metadata. `enforce` blocks `BLOCK`, `UNCERTAIN`, missing live intent, unverified origin, and inference/load errors fail-closed with `ToolError` and zero phone prompts. Audit entries (`guard.enabled`, `guard.head_a`, `guard.head_b`, `guard.error`) record only decisions, scores, mode, origin, and latency without secrets, user intent text, or page text.
 - **Head A scans the whole snapshot (`packages/core/src/guard.ts`, `packages/core/src/agent-port.ts`, 2026-12-08).** The model reads at most `max_length` (256) tokens, and Head A first kept only the first 255: an injected paragraph below roughly 1 KB of snapshot text was never scored and the page came back `BENIGN`. `scorePage` now splits a long input into 256-token windows that each repeat CLS and the `[HEAD_A]` marker tokens and end with SEP, overlapping by half their content (so any run of up to 124 tokens lies whole in one window), and the page result is the window with the highest p(INJECTION). Windows go to the model in batches of 8. The `guard.head_a` audit row adds `windows`. Cost grows with page length: on single-threaded WASM one window takes about 100 ms, so a 5,600-token page takes about 4.5 s per snapshot. Head A also scores the snapshot without the ` [ref=r_…]` and ` [cursor=pointer]` annotations (the agent still sees them): the training snapshots had none, the random refs made identical pages score differently, and they were about a third of the tokens. With them, two long benign demo-bank pages crossed the 0.69 threshold (p 0.73 and 0.69); without them they scored 0.62 and 0.58.
 
+## Intent guard model baked into releases (2026-12-08)
+
+- **Why.** The guard shipped with its runtime (`onnxruntime-web`, `@huggingface/tokenizers`) but
+  not its model: `keyflap guard install` downloaded it from a `guard-model-v1` release that did
+  not exist, so the feature was unusable without `--model-dir`. A release now carries the model.
+- **Where the files live.** The three pinned files (`guard-int8.onnx`, `tokenizer.json`,
+  `guard-config.json`) are release assets of the `guard-model-v1` GitHub release, not committed:
+  a model in git history costs 14 to 16 MiB for every retrain. `build-bundle.sh` fetches them,
+  caches them in `~/.cache/keyflap/guard/guard-model-v1` (`--guard-cache`), checks each size and
+  SHA-256 against the `GUARD_*` pins in `runtime-pins.sh` before anything is cached or bundled,
+  and puts them in `bundle/guard/`. `--guard-model-dir DIR` (or `KEYFLAP_GUARD_MODEL_DIR`) builds
+  offline. A release build fails without the model; a source bundle with no model warns and goes
+  without, unless `--guard-model-dir` was given (then a bad directory is an error). The release
+  tarballs grow by about 14 MB each.
+- **Two copies of the pins, one check.** `guard-contract.ts` pins the digests the CLI and daemon
+  verify on every load; `runtime-pins.sh` pins them for the build and installers (shell cannot
+  import TypeScript). `pnpm check:pins` fails if the two disagree, so a retrain that updates only
+  one cannot merge.
+- **Installers.** `install.sh` (Linux and macOS) refuses a bundle whose guard directory fails its
+  pins before changing anything, copies only the three pinned files into the root-owned staging
+  area, re-checks that copy, and swaps `/opt/keyflap/guard` in with `app`, `node` and `browsers`.
+  A bundle without `guard/` (an older release) leaves a hand-installed model alone.
+  `install-simple.sh` does the same into its own `guard/`. Uninstallers remove `guard/`.
+- **Loading.** Service mode already reads `/opt/keyflap/guard`, so nothing in the core or the
+  service CLI changed apart from `guard install` returning success without touching anything
+  when the target already verifies and no `--model-dir`, `--url` or `KEYFLAP_GUARD_MODEL_URL` is
+  given. Dev and simple installs read `<dataDir>/guard`, else the release's `guard/` beside
+  `app/` (found only when `app/REVISION` exists, so a git checkout never picks up an unrelated
+  directory); `guard enable` writes that directory into `guard.json` as `modelDir`, which the
+  daemon already honours, and `guard install` with no flags copies it from there instead of
+  downloading. The demo (`pnpm demo:guard`) keeps its own `--model-dir` / `~/.keyflap/guard`
+  lookup, since it runs from a checkout.
+- **Unchanged.** Default `off`, audit-first `enable`, fail-closed SHA-256 verification on every
+  load, and zero npm dependencies in `packages/signer`.
+
 ## Core, signer, and web approver hardening (2026-12-06)
 
 - **MCP locator oracle (`packages/core/src/agent-port.ts`, `packages/mcp/src/tools.ts`, `packages/mcp/src/port.ts`).** `checkCss()` now rejects CSS attribute value matchers (`[...]` containing `=`, `~=`, `|=`, `^=`, `$=`, `*=`) and Playwright text-matching pseudo-classes (`:has-text`, `:text`, `:text-is`, `:text-matches`, `:nth-match`, or escaped pseudo-class names). `browser_open`, `browser_click`, `browser_type`, and `browser_snapshot` serialize per agent (`serializeBrowser`). `browser_snapshot` uses Playwright AI mode (`ariaSnapshot({ mode: 'ai' })`), strips `<iframe>` subtrees, redacts sensitive fields and remembered secrets, and maps interactive elements to random opaque `[ref=r_...]` tokens (`{ ref }` targets). Non-`ref` text/role/label/placeholder locators that match only via a secret substring wait out `actionTimeoutMs` and fail identically to a miss.

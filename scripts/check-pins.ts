@@ -210,6 +210,69 @@ function checkIsolationTestFiles(
   }
 }
 
+function shellVariable(source: string, name: string): string | undefined {
+  const match = new RegExp(`^${name}=(?:'([^']*)'|"([^"]*)"|([^\\s#]+))\\s*(?:#.*)?$`, 'm').exec(
+    source,
+  );
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+function checkGuardModelPins(
+  resolvedRoot: string,
+  runtimePinsSource: string,
+  errors: string[],
+): void {
+  const contractLabel = 'packages/core/src/guard-contract.ts';
+  const contract = readOptionalFile(join(resolvedRoot, contractLabel), contractLabel, errors);
+  if (contract === undefined) {
+    return;
+  }
+  const pinsLabel = 'packages/install/linux/runtime-pins.sh';
+  const files = [
+    ...contract.matchAll(
+      /filename:\s*'([^']+)',\s*sha256:\s*'([0-9a-f]{64})',\s*bytes:\s*([0-9_]+)\s*,/g,
+    ),
+  ].map((m) => ({
+    filename: m[1] ?? '',
+    sha256: m[2] ?? '',
+    bytes: (m[3] ?? '').replaceAll('_', ''),
+  }));
+  if (files.length === 0) {
+    errors.push(`${contractLabel}: missing GUARD_MODEL_FILES entries`);
+    return;
+  }
+
+  const contractUrl = /GUARD_MODEL_BASE_URL\s*=\s*'([^']+)'/.exec(contract)?.[1];
+  const pinnedUrl = shellVariable(runtimePinsSource, 'GUARD_MODEL_BASE_URL');
+  if (contractUrl === undefined || pinnedUrl !== contractUrl) {
+    errors.push(
+      `${pinsLabel}: GUARD_MODEL_BASE_URL is ${pinnedUrl ?? 'missing'}, expected ${contractUrl ?? 'the URL in guard-contract.ts'}`,
+    );
+  }
+  const pinnedList = shellVariable(runtimePinsSource, 'GUARD_MODEL_FILES');
+  const expectedList = files.map((f) => f.filename).join(' ');
+  if (pinnedList !== expectedList) {
+    errors.push(
+      `${pinsLabel}: GUARD_MODEL_FILES is ${pinnedList ?? 'missing'}, expected ${expectedList}`,
+    );
+  }
+  for (const file of files) {
+    const key = file.filename.replace(/[.-]/g, '_');
+    const sha = shellVariable(runtimePinsSource, `GUARD_SHA256_${key}`);
+    if (sha !== file.sha256) {
+      errors.push(
+        `${pinsLabel}: GUARD_SHA256_${key} is ${sha ?? 'missing'}, expected ${file.sha256}`,
+      );
+    }
+    const bytes = shellVariable(runtimePinsSource, `GUARD_BYTES_${key}`);
+    if (bytes !== file.bytes) {
+      errors.push(
+        `${pinsLabel}: GUARD_BYTES_${key} is ${bytes ?? 'missing'}, expected ${file.bytes}`,
+      );
+    }
+  }
+}
+
 export function checkPins(rootDir: string): PinCheckResult {
   const resolvedRoot = resolve(rootDir);
   const errors: string[] = [];
@@ -228,6 +291,7 @@ export function checkPins(rootDir: string): PinCheckResult {
     } else {
       chromiumRevision = parsedRevision;
     }
+    checkGuardModelPins(resolvedRoot, runtimePinsSource, errors);
   }
 
   const shimManifestPath = join(resolvedRoot, 'packages/shim/package.json');
