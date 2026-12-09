@@ -129,7 +129,7 @@ The device where the user says yes or no. Phased:
 - Phase C: native phone app holding the signing keys in secure hardware.
 
 Status: Phases A and B are built; the phone web page (B) is the supported approver. Phase C
-(the `ios/` app) is parked: its broker side is merged and tested, the app isn't shipped.
+(the `ios/` app) is sideload-only: you build it yourself, it isn't shipped.
 
 The approver channel is end-to-end authenticated. An approval is a signed statement over `(requestId, verifiedOrigin, credentialId, intentHash, expiry)`. The signer checks this before signing. It binds the origin, rpId (with its own public suffix list), credential and expiry; `intentHash` is the core's hash of an intent record the core holds, so the signer can only require that one is present. The user's words are bound by what the phone shows, not by the signer (docs/APPROVER_INTEGRITY_PLAN.md).
 
@@ -303,7 +303,7 @@ packages/
   shim/        Playwright launcher, page override script, WebAuthn encoding
   mcp/         MCP server and tool definitions
   approver/    approval transports: terminal, phone web page (pairing, Web Push, handoff
-               live view) and its service-mode front; native iOS API (parked)
+               live view) and its service-mode front; native iOS API
   sources/     CredentialSource adapters run inside the signer (Proton Pass via pass-cli,
                1Password via op)
   test-rp/     local relying party for end-to-end tests
@@ -313,7 +313,7 @@ packages/
   install/     service-mode installers (Linux with systemd, macOS with launchd), the simple
                Mac install, the one-command bootstrap
   isolation/   service-mode isolation tests against a third uid
-ios/           native iPhone approver (parked)
+ios/           native iPhone approver (sideload only)
 docs/
   ARCHITECTURE.md, IMPLEMENTATION_NOTES.md, *_PLAN.md, integrations/
 ```

@@ -205,7 +205,8 @@ steps are a plan, not a promise: the order and the timing can change. No step wi
   and certificate for you. With another network, such as WireGuard, you need your own domain
   name and certificate today. Keyflap will set this up for you on any network.
 - **A phone app.** For example, to tell you each time a saved login is used. The web page is
-  the approver today, and an early iOS app is parked.
+  the approver today, and an iOS app you build and sideload yourself works beside it,
+  without push for now.
 - **More agents, password managers and platforms.** Claude Code, Codex CLI, Hermes, Proton
   Pass, 1Password, Linux and Mac are the first ones, not the last.
 - **Rules in an app.** You manage them in the command line today.

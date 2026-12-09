@@ -271,8 +271,8 @@ address; the default for a `.ts.net` origin is the first of `/usr/bin/tailscale`
 standalone Tailscale app the signer reads Tailscale's setting without a CLI, see below; the
 installer refuses a `.ts.net` origin it has no way to read). `install.sh --help` lists them all.
 
-**iOS app (parked).** The native iPhone approver ([ios-app.md](ios-app.md)) is parked:
-the broker side is tested, but the app isn't shipped. The web approver above is the
+**iOS app (sideload only).** The native iPhone approver ([ios-app.md](ios-app.md)) is built
+from source and sideloaded with a free Apple ID; it isn't shipped through the App Store. The web approver above is the
 supported path. Its install options stay for anyone building the app themselves:
 `--apns-key FILE --apns-key-id ID --apns-team-id ID --apns-bundle-id ID [--apns-sandbox]
 [--apns-generic]` (push to the app through APNs; the .p8 key becomes a sealed credential,
