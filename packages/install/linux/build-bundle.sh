@@ -43,6 +43,7 @@ repo=$(cd "$here/../../.." && pwd)
 die() { echo "build-bundle: $*" >&2; exit 1; }
 # shellcheck source=runtime-pins.sh
 source "$here/runtime-pins.sh"
+guard_sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 release=0 out='' version='' arch_opt='' os_opt='' node_cache='' launcher=''
 guard_dir=${KEYFLAP_GUARD_MODEL_DIR:-} guard_cache=''
@@ -56,7 +57,7 @@ while [[ $# -gt 0 ]]; do
     --launcher) launcher=${2:?}; shift 2 ;;
     --guard-model-dir) guard_dir=${2:?}; shift 2 ;;
     --guard-cache) guard_cache=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [[ -z $out ]] || die "one OUT_DIR only"; out=$1; shift ;;
   esac

@@ -33,6 +33,10 @@ export function bundledGuardModelDir(
   return existsSync(join(appRoot, 'REVISION')) ? join(appRoot, '..', 'guard') : null;
 }
 
+function bundledOr(bundledDir: string | null | undefined): string | null {
+  return bundledDir === undefined ? bundledGuardModelDir() : bundledDir;
+}
+
 export function resolveDevGuardModelDir(
   dataDir: string,
   bundled: string | null = bundledGuardModelDir(),
@@ -41,6 +45,19 @@ export function resolveDevGuardModelDir(
   if (verifyModelDir(own).ok) return own;
   if (bundled !== null && verifyModelDir(bundled).ok) return bundled;
   return own;
+}
+
+export function devIntentGuard(
+  dataDir: string,
+  flag?: IntentGuardConfig,
+  bundledDir?: string | null,
+): IntentGuardConfig | undefined {
+  const cfg = flag ?? readDevGuardConfig(dataDir);
+  if (cfg.mode === 'off') return undefined;
+  return {
+    ...cfg,
+    modelDir: cfg.modelDir ?? resolveDevGuardModelDir(dataDir, bundledOr(bundledDir)),
+  };
 }
 
 export function readDevGuardConfig(dataDir: string): IntentGuardConfig {
@@ -149,18 +166,16 @@ export async function guardInstall(
   const destDir = devGuardModelDir(opts.dataDir);
   const envUrl = process.env.KEYFLAP_GUARD_MODEL_URL;
   const baseUrl = opts.url ?? (envUrl && envUrl.length > 0 ? envUrl : undefined);
-  const explicit = opts.modelDir !== undefined || baseUrl !== undefined;
-  if (!explicit && verifyModelDir(destDir).ok) {
-    out(`Guard model already installed and SHA-256 verified in ${destDir}.\n`);
-    return;
+  if (opts.modelDir === undefined && baseUrl === undefined) {
+    const ready = resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir));
+    if (verifyModelDir(ready).ok) {
+      out(`Guard model already installed and SHA-256 verified in ${ready}.\n`);
+      return;
+    }
   }
-  const bundled = opts.bundledDir === undefined ? bundledGuardModelDir() : opts.bundledDir;
-  const sourceDir =
-    opts.modelDir ??
-    (!explicit && bundled !== null && verifyModelDir(bundled).ok ? bundled : undefined);
   const res = await installGuardModel({
     destDir,
-    ...(sourceDir !== undefined ? { sourceDir } : {}),
+    ...(opts.modelDir !== undefined ? { sourceDir: opts.modelDir } : {}),
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     publicReadable: false,
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
@@ -180,8 +195,7 @@ export function guardEnable(
   out: Out,
 ): void {
   const targetDir =
-    opts.modelDir ??
-    resolveDevGuardModelDir(opts.dataDir, opts.bundledDir ?? bundledGuardModelDir());
+    opts.modelDir ?? resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir));
   const check = verifyModelDir(targetDir);
   if (!check.ok) {
     throw new Error(
@@ -214,7 +228,7 @@ export function guardStatus(
   const report = buildGuardStatusReport(
     'dev',
     cfg,
-    resolveDevGuardModelDir(opts.dataDir, opts.bundledDir ?? bundledGuardModelDir()),
+    resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir)),
   );
   out(formatGuardStatus(report, opts.json));
   return report;

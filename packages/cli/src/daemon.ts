@@ -24,7 +24,7 @@ import type { AddressState } from '@aab/signer/approver-address';
 import { unixSocketPathProblem } from '@aab/signer/platform';
 import { addressWords, devAddressFixes, devApproverAddress } from './approver-address.ts';
 import type { PasswordSourceCli, PhoneApproverCli } from './args.ts';
-import { readDevGuardConfig } from './guard.ts';
+import { devIntentGuard } from './guard.ts';
 import { hasKeyFile, KeyFileError, unlockFromKeyFile } from './key-file.ts';
 import { type HiddenInput, readHiddenLine } from './passphrase.ts';
 import { realSystem, type System } from './setup/system.ts';
@@ -205,8 +205,8 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
       : {}),
     ...(opts.ephemeralBrowser ? { browserState: { persist: false } } : {}),
     ...(() => {
-      const ig = opts.intentGuard ?? readDevGuardConfig(opts.dataDir);
-      return ig.mode !== 'off' ? { intentGuard: ig } : {};
+      const ig = devIntentGuard(opts.dataDir, opts.intentGuard);
+      return ig ? { intentGuard: ig } : {};
     })(),
     onSignerLog: (line) => log(line),
     startMcp: (deps) =>

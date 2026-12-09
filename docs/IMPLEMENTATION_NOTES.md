@@ -24,6 +24,9 @@ from or tightens the design. Keep this current.
   offline. A release build fails without the model; a source bundle with no model warns and goes
   without, unless `--guard-model-dir` was given (then a bad directory is an error). The release
   tarballs grow by about 14 MB each.
+- **Hashing stays out of `runtime-pins.sh`.** macOS sources that file and has no `sha256sum`, so
+  each caller defines `guard_sha256_of` (GNU `sha256sum` or `shasum -a 256`), as with
+  `cft_hash_check`; an undefined helper fails the check closed.
 - **Two copies of the pins, one check.** `guard-contract.ts` pins the digests the CLI and daemon
   verify on every load; `runtime-pins.sh` pins them for the build and installers (shell cannot
   import TypeScript). `pnpm check:pins` fails if the two disagree, so a retrain that updates only
@@ -38,9 +41,10 @@ from or tightens the design. Keep this current.
   when the target already verifies and no `--model-dir`, `--url` or `KEYFLAP_GUARD_MODEL_URL` is
   given. Dev and simple installs read `<dataDir>/guard`, else the release's `guard/` beside
   `app/` (found only when `app/REVISION` exists, so a git checkout never picks up an unrelated
-  directory); `guard enable` writes that directory into `guard.json` as `modelDir`, which the
-  daemon already honours, and `guard install` with no flags copies it from there instead of
-  downloading. The demo (`pnpm demo:guard`) keeps its own `--model-dir` / `~/.keyflap/guard`
+  directory). `guard enable` writes that directory into `guard.json` as `modelDir`, and
+  `keyflap daemon` resolves the same directory when `--intent-guard` or a `guard.json` without
+  `modelDir` turns the guard on. `guard install` with no flags and a verified model in either
+  place only says so and copies nothing; it downloads only when neither verifies. The demo (`pnpm demo:guard`) keeps its own `--model-dir` / `~/.keyflap/guard`
   lookup, since it runs from a checkout.
 - **Unchanged.** Default `off`, audit-first `enable`, fail-closed SHA-256 verification on every
   load, and zero npm dependencies in `packages/signer`.

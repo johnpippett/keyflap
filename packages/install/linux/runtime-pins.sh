@@ -61,18 +61,15 @@ guard_pin() {
 }
 
 # guard_file_problem DIR FILE: nothing and status 0 when DIR/FILE is a regular non-symlink file
-# of the pinned size and SHA-256; otherwise the problem on stdout and status 1. Fail closed: an
-# unreadable file or a missing hash tool is a problem too.
+# of the pinned size and SHA-256; otherwise the problem on stdout and status 1. The sourcing
+# script defines guard_sha256_of FILE (the hex digest alone), like cft_hash_check, because the
+# hash command differs by OS. Fail closed: an unreadable file or an undefined helper is a problem.
 guard_file_problem() {
   local dir=$1 f=$2 size sum
   if [[ ! -f $dir/$f || -L $dir/$f ]]; then echo "$f is missing or not a regular file in $dir"; return 1; fi
   size=$(wc -c <"$dir/$f" | tr -d ' ')
   if [[ $size != "$(guard_pin bytes "$f")" ]]; then echo "$f is $size bytes, expected $(guard_pin bytes "$f")"; return 1; fi
-  if command -v sha256sum >/dev/null 2>&1; then
-    sum=$(sha256sum "$dir/$f" | cut -d' ' -f1)
-  else
-    sum=$(shasum -a 256 "$dir/$f" | cut -d' ' -f1)
-  fi
+  sum=$(guard_sha256_of "$dir/$f" 2>/dev/null) || sum=
   if [[ -z $sum || $sum != "$(guard_pin sha256 "$f")" ]]; then echo "$f does not match its pinned SHA-256"; return 1; fi
 }
 

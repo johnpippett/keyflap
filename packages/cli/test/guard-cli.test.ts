@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseCli } from '../src/args.ts';
 import {
   bundledGuardModelDir,
+  devIntentGuard,
   guardDisable,
   guardEnable,
   guardInstall,
@@ -356,7 +357,7 @@ const noNetwork: typeof fetch = async () => {
 describe.runIf(hasShippedModel)(
   'guard CLI with the model a release ships (real KEYF-33 bundle)',
   () => {
-    it('dev: status, enable and install use the shipped model with no download, and install is then a no-op', async () => {
+    it('dev: status, enable, install and the daemon use the shipped model in place; install is a verified no-op that copies nothing', async () => {
       const dataDir = mkTemp();
       const bundled = join(mkTemp(), 'guard');
       copyModel(shippedModelDir, bundled);
@@ -364,6 +365,9 @@ describe.runIf(hasShippedModel)(
       const status = guardStatus({ dataDir, json: true, bundledDir: bundled }, () => {});
       expect(status.verified).toBe(true);
       expect(status.modelDir).toBe(bundled);
+      const withoutBundle = guardStatus({ dataDir, json: true, bundledDir: null }, () => {});
+      expect(withoutBundle.verified).toBe(false);
+      expect(withoutBundle.modelDir).toBe(join(dataDir, 'guard'));
 
       guardEnable({ dataDir, mode: 'audit', bundledDir: bundled }, () => {});
       expect(readDevGuardConfig(dataDir)).toEqual({ mode: 'audit', modelDir: bundled });
@@ -372,14 +376,18 @@ describe.runIf(hasShippedModel)(
       await guardInstall({ dataDir, bundledDir: bundled, fetchImpl: noNetwork }, (t) => {
         out += t;
       });
-      expect(out).toContain('SHA-256 verified');
-      expect(existsSync(join(dataDir, 'guard', 'guard-int8.onnx'))).toBe(true);
+      expect(out).toContain(`already installed and SHA-256 verified in ${bundled}`);
+      expect(existsSync(join(dataDir, 'guard'))).toBe(false);
 
-      out = '';
-      await guardInstall({ dataDir, bundledDir: bundled, fetchImpl: noNetwork }, (t) => {
-        out += t;
+      expect(devIntentGuard(dataDir, { mode: 'enforce' }, bundled)).toEqual({
+        mode: 'enforce',
+        modelDir: bundled,
       });
-      expect(out).toContain('already installed');
+      expect(devIntentGuard(dataDir, { mode: 'off' }, bundled)).toBeUndefined();
+      expect(devIntentGuard(dataDir, { mode: 'audit', modelDir: '/x' }, bundled)).toEqual({
+        mode: 'audit',
+        modelDir: '/x',
+      });
     });
 
     it('dev: a damaged shipped model is not used and install fails closed without a source', async () => {

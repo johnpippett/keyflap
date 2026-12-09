@@ -141,6 +141,7 @@ source "$here/progress.sh"
 # shellcheck source=browser.sh
 source "$here/browser.sh"
 cft_hash_check() { printf '%s  %s\n' "$2" "$1" | sha256sum -c --quiet -; }
+guard_sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 usage() {
   cat <<'EOF'

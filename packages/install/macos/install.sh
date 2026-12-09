@@ -243,6 +243,7 @@ bad=$(not_root_only "$browser")
 # shellcheck source=../linux/browser.sh
 source "$browser"
 cft_hash_check() { printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c >/dev/null; }
+guard_sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 usage() {
   cat <<'EOF'
