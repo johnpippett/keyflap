@@ -60,7 +60,7 @@ You need a Mac with Xcode, an iPhone with Face ID, and a USB cable.
    cd ios/xcode
    xcodegen generate
    xcodebuild build \
-     -project KeyflapApprover.xcodeproj -scheme KeyflapApprover \
+     -project KeyflapApprover.xcodeproj -scheme KeyflapApproverApp \
      -destination 'generic/platform=iOS' -allowProvisioningUpdates \
      DEVELOPMENT_TEAM=<your Team ID>
    ```

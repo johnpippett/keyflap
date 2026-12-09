@@ -61,7 +61,7 @@ jobs:
         run: |
           xcodebuild build -quiet \
             -project KeyflapApprover.xcodeproj \
-            -scheme KeyflapApprover \
+            -scheme KeyflapApproverApp \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -clonedSourcePackagesDirPath build/spm \

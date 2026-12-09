@@ -2138,6 +2138,11 @@ Program membership ("we will eventually be doing testflight"). This replaces the
   unsigned for the Simulator (`CODE_SIGNING_ALLOWED=NO`), needs no secrets and no Apple account,
   and runs only when `ios/**` or the workflow changes. Its actions are pinned by commit like the
   other workflows. The TestFlight workflow stays a template in `ios/ci/`, not installed.
+- **App target name**: the XcodeGen app target is `KeyflapApproverApp` (product name still
+  `KeyflapApprover`), because the package library target is also `KeyflapApprover` and two targets of
+  one name in one build directory make `xcodebuild` fail with "Multiple commands produce" (the first
+  CI run of the unsigned build hit this; it had never been compiled before). The scheme is
+  `KeyflapApproverApp`.
 - **Team ID** is never committed. The doc passes `DEVELOPMENT_TEAM` on the `xcodebuild` line,
   because regenerating the project with `xcodegen generate` drops a team chosen in Xcode's UI.
 - Not verified here: a device install (no Mac or iPhone on the build machine). The first real
