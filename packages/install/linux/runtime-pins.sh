@@ -5,6 +5,8 @@
 # Bump NODE_* together (sha256 from https://nodejs.org/dist/vX/SHASUMS256.txt), and
 # CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.1 / 1255);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
+# The GUARD_* pins below must equal GUARD_MODEL_FILES and GUARD_MODEL_BASE_URL in
+# packages/core/src/guard-contract.ts; `pnpm check:pins` checks that.
 # shellcheck shell=bash disable=SC2034
 NODE_VERSION=26.14.0
 NODE_SHA256_linux_x64=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
@@ -34,4 +36,45 @@ cft_sha256() {
   local key
   key=$(printf '%s_%s' "$1" "$2" | tr '-' '_')
   eval "printf '%s' \"\${CFT_SHA256_$key:-}\""
+}
+
+# The intent guard model (KEYF-33), baked into every bundle as bundle/guard/ and copied to
+# /opt/keyflap/guard by the installers. build-bundle.sh fetches it from the guard-model-v1
+# GitHub release and checks it against these pins; the installers check it again.
+GUARD_MODEL_BASE_URL=https://github.com/johnpippett/keyflap/releases/download/guard-model-v1
+GUARD_MODEL_FILES='guard-int8.onnx tokenizer.json guard-config.json'
+GUARD_SHA256_guard_int8_onnx=e3880d9679edc4f271339829ab4d095c9b42b0a0fc72f88f9fa7990a6bc1ba84
+GUARD_BYTES_guard_int8_onnx=17265947
+GUARD_SHA256_tokenizer_json=e0a696f1fbf0f2c7d212e8b9e133250d19bd1c7e5bc34fc91c59d008894dc7b1
+GUARD_BYTES_tokenizer_json=3583326
+GUARD_SHA256_guard_config_json=885f3e184af3a2d25cf4216d28f3519fb2ecbd83dab62e5e6b74b94860590e0f
+GUARD_BYTES_guard_config_json=1759
+
+# guard_pin sha256|bytes FILE: the pinned value for one model file, or nothing.
+guard_pin() {
+  local key
+  key=$(printf '%s' "$2" | tr '.-' '__')
+  case $1 in
+    sha256) eval "printf '%s' \"\${GUARD_SHA256_$key:-}\"" ;;
+    bytes) eval "printf '%s' \"\${GUARD_BYTES_$key:-}\"" ;;
+  esac
+}
+
+# guard_file_problem DIR FILE: nothing and status 0 when DIR/FILE is a regular non-symlink file
+# of the pinned size and SHA-256; otherwise the problem on stdout and status 1. The sourcing
+# script defines guard_sha256_of FILE (the hex digest alone), like cft_hash_check, because the
+# hash command differs by OS. Fail closed: an unreadable file or an undefined helper is a problem.
+guard_file_problem() {
+  local dir=$1 f=$2 size sum
+  if [[ ! -f $dir/$f || -L $dir/$f ]]; then echo "$f is missing or not a regular file in $dir"; return 1; fi
+  size=$(wc -c <"$dir/$f" | tr -d ' ')
+  if [[ $size != "$(guard_pin bytes "$f")" ]]; then echo "$f is $size bytes, expected $(guard_pin bytes "$f")"; return 1; fi
+  sum=$(guard_sha256_of "$dir/$f" 2>/dev/null) || sum=
+  if [[ -z $sum || $sum != "$(guard_pin sha256 "$f")" ]]; then echo "$f does not match its pinned SHA-256"; return 1; fi
+}
+
+# guard_dir_problem DIR: the first problem with the three model files in DIR, as above.
+guard_dir_problem() {
+  local f
+  for f in $GUARD_MODEL_FILES; do guard_file_problem "$1" "$f" || return 1; done
 }

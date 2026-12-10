@@ -279,8 +279,10 @@ export const USAGE = `usage: keyflap <command> [options]
       sessions are otherwise never saved. Without --agent: for every agent.
 
   keyflap guard install [--model-dir DIR] [--url URL] [--data-dir DIR]
-      Download (or copy from --model-dir) and SHA-256 verify the KEYF-33 ONNX intent guard
-      model bundle. Nothing is enabled until you run \`keyflap guard enable\`.
+      Release installs already include the SHA-256-verified ONNX intent guard model, so this
+      only says so. In a git checkout, or to repair or replace the model, it downloads the
+      model (or copies it from --model-dir) and verifies it. Nothing is enabled until you
+      run \`keyflap guard enable\`.
   keyflap guard enable [--audit | --enforce] [--model-dir DIR] [--data-dir DIR]
       Enable the intent guard (default: audit, logging Head A & Head B decisions without
       blocking; --enforce tags page injections and blocks mismatched actions fail-closed).

@@ -7,6 +7,7 @@
 # It protects less than the full install (./install.sh with sudo), and says so before it
 # installs anything. As you, it puts the code, a pinned Node 26 and Chrome for Testing's
 # headless shell in ~/Library/Application Support/Keyflap, with the keyflap command in its bin/.
+# It also puts the intent guard model in its guard/ (off until `keyflap guard enable`).
 # Run that command's `setup` next (the one-command install does): it pairs your phone, adds
 # your agent, and starts the broker as the LaunchAgent com.keyflap.simple. The key store lives
 # in ~/.keyflap and unlocks from the key file ~/.keyflap/unlock.key (0600), so the broker
@@ -33,6 +34,7 @@ browser=$here/browser.sh
 # shellcheck source=../linux/browser.sh
 source "$browser"
 cft_hash_check() { printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c >/dev/null; }
+guard_sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 confirmed=0 bundle='' browsers_dir=''
 while [[ $# -gt 0 ]]; do
@@ -76,6 +78,12 @@ fi
 [[ -z $bundle && -f $here/bundle/.keyflap-bundle ]] && bundle=$here/bundle
 if [[ -z $bundle || ! -f $bundle/.keyflap-bundle || ! -f $bundle/app/packages/cli/src/main.ts ]]; then
   problem "no bundle: run this from an extracted release tarball, or pass --bundle DIR (build-bundle.sh output)"
+fi
+guard_new=0
+if [[ -n $bundle && -d $bundle/guard ]]; then
+  guard_new=1
+  guard_err=$(guard_dir_problem "$bundle/guard") ||
+    problem "the bundle's guard model is damaged ($guard_err): download the release again"
 fi
 node_file=node-v$NODE_VERSION-darwin-arm64.tar.xz
 [[ -f $here/$node_file ]] || command -v curl >/dev/null ||
@@ -129,6 +137,13 @@ while IFS= read -r link; do
   target=$(readlink -f "$link" || true)
   [[ $target == "$stage/app/"* ]] || die "bundle symlink points outside the app: ${link#"$stage/"}"
 done < <(find "$stage/app" -type l)
+
+if [[ $guard_new -eq 1 ]]; then
+  install -d -m 0755 "$stage/guard"
+  for f in $GUARD_MODEL_FILES; do install -m 0644 "$bundle/guard/$f" "$stage/guard/$f"; done
+  dequarantine "$stage/guard"
+  guard_err=$(guard_dir_problem "$stage/guard") || die "the copied guard model failed its checksum ($guard_err)"
+fi
 
 if [[ -f $here/$node_file ]]; then
   cp "$here/$node_file" "$stage/node.tar.xz"
@@ -188,6 +203,7 @@ fi
 
 parts=(app node bin)
 [[ $new_browsers -eq 0 ]] || parts[${#parts[@]}]=browsers
+[[ $guard_new -eq 0 ]] || parts[${#parts[@]}]=guard
 for part in "${parts[@]}"; do
   rm -rf "${app:?}/$part.old"
   [[ ! -e $app/$part ]] || mv "$app/$part" "$app/$part.old"

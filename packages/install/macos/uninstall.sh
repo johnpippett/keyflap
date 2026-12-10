@@ -57,7 +57,7 @@ for label in "${labels[@]}"; do rm -f "/Library/LaunchDaemons/$label.plist"; don
 rm -f /usr/local/bin/keyflap
 rm -rf /Library/Keyflap/run /Library/Keyflap/log /Library/Keyflap/etc
 # Password tools you installed into /opt/keyflap/tools stay unless --purge.
-rm -rf /opt/keyflap/app /opt/keyflap/node /opt/keyflap/browsers /opt/keyflap/libexec /opt/keyflap/.stage.*
+rm -rf /opt/keyflap/app /opt/keyflap/guard /opt/keyflap/node /opt/keyflap/browsers /opt/keyflap/libexec /opt/keyflap/.stage.*
 rmdir /opt/keyflap 2>/dev/null || true
 
 if [[ $purge -eq 1 ]]; then

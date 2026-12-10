@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   type ActiveIntentGuardMode,
   GUARD_MODEL_FILES,
@@ -24,6 +25,39 @@ export function devGuardModelDir(dataDir: string): string {
 
 export function serviceGuardModelDir(paths: ServicePaths): string {
   return join(paths.prefix, 'guard');
+}
+
+export function bundledGuardModelDir(
+  appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'),
+): string | null {
+  return existsSync(join(appRoot, 'REVISION')) ? join(appRoot, '..', 'guard') : null;
+}
+
+function bundledOr(bundledDir: string | null | undefined): string | null {
+  return bundledDir === undefined ? bundledGuardModelDir() : bundledDir;
+}
+
+export function resolveDevGuardModelDir(
+  dataDir: string,
+  bundled: string | null = bundledGuardModelDir(),
+): string {
+  const own = devGuardModelDir(dataDir);
+  if (verifyModelDir(own).ok) return own;
+  if (bundled !== null && verifyModelDir(bundled).ok) return bundled;
+  return own;
+}
+
+export function devIntentGuard(
+  dataDir: string,
+  flag?: IntentGuardConfig,
+  bundledDir?: string | null,
+): IntentGuardConfig | undefined {
+  const cfg = flag ?? readDevGuardConfig(dataDir);
+  if (cfg.mode === 'off') return undefined;
+  return {
+    ...cfg,
+    modelDir: cfg.modelDir ?? resolveDevGuardModelDir(dataDir, bundledOr(bundledDir)),
+  };
 }
 
 export function readDevGuardConfig(dataDir: string): IntentGuardConfig {
@@ -120,12 +154,25 @@ export function formatGuardStatus(report: GuardStatusReport, json: boolean): str
 }
 
 export async function guardInstall(
-  opts: { dataDir: string; modelDir?: string; url?: string; fetchImpl?: typeof fetch },
+  opts: {
+    dataDir: string;
+    modelDir?: string;
+    url?: string;
+    fetchImpl?: typeof fetch;
+    bundledDir?: string | null;
+  },
   out: Out,
 ): Promise<void> {
   const destDir = devGuardModelDir(opts.dataDir);
   const envUrl = process.env.KEYFLAP_GUARD_MODEL_URL;
   const baseUrl = opts.url ?? (envUrl && envUrl.length > 0 ? envUrl : undefined);
+  if (opts.modelDir === undefined && baseUrl === undefined) {
+    const ready = resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir));
+    if (verifyModelDir(ready).ok) {
+      out(`Guard model already installed and SHA-256 verified in ${ready}.\n`);
+      return;
+    }
+  }
   const res = await installGuardModel({
     destDir,
     ...(opts.modelDir !== undefined ? { sourceDir: opts.modelDir } : {}),
@@ -139,10 +186,16 @@ export async function guardInstall(
 }
 
 export function guardEnable(
-  opts: { dataDir: string; mode: ActiveIntentGuardMode; modelDir?: string },
+  opts: {
+    dataDir: string;
+    mode: ActiveIntentGuardMode;
+    modelDir?: string;
+    bundledDir?: string | null;
+  },
   out: Out,
 ): void {
-  const targetDir = opts.modelDir ?? devGuardModelDir(opts.dataDir);
+  const targetDir =
+    opts.modelDir ?? resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir));
   const check = verifyModelDir(targetDir);
   if (!check.ok) {
     throw new Error(
@@ -151,7 +204,7 @@ export function guardEnable(
   }
   writeDevGuardConfig(opts.dataDir, {
     mode: opts.mode,
-    ...(opts.modelDir !== undefined ? { modelDir: opts.modelDir } : {}),
+    ...(targetDir !== devGuardModelDir(opts.dataDir) ? { modelDir: targetDir } : {}),
   });
   out(
     `Intent guard enabled in ${opts.mode} mode (model: ${targetDir}). Restart a running daemon to apply.\n`,
@@ -167,9 +220,16 @@ export function guardDisable(opts: { dataDir: string }, out: Out): void {
   out('Intent guard disabled (off). Restart a running daemon to apply.\n');
 }
 
-export function guardStatus(opts: { dataDir: string; json: boolean }, out: Out): GuardStatusReport {
+export function guardStatus(
+  opts: { dataDir: string; json: boolean; bundledDir?: string | null },
+  out: Out,
+): GuardStatusReport {
   const cfg = readDevGuardConfig(opts.dataDir);
-  const report = buildGuardStatusReport('dev', cfg, devGuardModelDir(opts.dataDir));
+  const report = buildGuardStatusReport(
+    'dev',
+    cfg,
+    resolveDevGuardModelDir(opts.dataDir, bundledOr(opts.bundledDir)),
+  );
   out(formatGuardStatus(report, opts.json));
   return report;
 }
@@ -235,6 +295,10 @@ export async function serviceGuardInstall(
   const destDir = serviceGuardModelDir(opts.paths);
   const envUrl = sys.env.KEYFLAP_GUARD_MODEL_URL;
   const baseUrl = opts.url ?? (envUrl && envUrl.length > 0 ? envUrl : undefined);
+  if (opts.modelDir === undefined && baseUrl === undefined && verifyModelDir(destDir).ok) {
+    out(`Guard model already installed and SHA-256 verified in ${destDir}.\n`);
+    return;
+  }
   const res = await installGuardModel({
     destDir,
     ...(opts.modelDir !== undefined ? { sourceDir: opts.modelDir } : {}),

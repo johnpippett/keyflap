@@ -27,7 +27,7 @@ rm -f /etc/tmpfiles.d/keyflap.conf /usr/local/bin/keyflap
 systemctl daemon-reload
 rm -rf /run/keyflap /run/keyflap-signer /run/keyflap-approver /var/log/keyflap
 # Password tools you installed into /opt/keyflap/tools stay unless --purge.
-rm -rf /opt/keyflap/app /opt/keyflap/node /opt/keyflap/browsers /opt/keyflap/bin /opt/keyflap/.stage.*
+rm -rf /opt/keyflap/app /opt/keyflap/guard /opt/keyflap/node /opt/keyflap/browsers /opt/keyflap/bin /opt/keyflap/.stage.*
 rmdir /opt/keyflap 2>/dev/null || true
 rm -f /etc/keyflap/core.json /etc/keyflap/signer.json /etc/keyflap/approver.json
 
