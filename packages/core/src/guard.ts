@@ -13,6 +13,7 @@ import {
   DEFAULT_HEAD_B_FIELD_CHARS,
   decideHeadA,
   decideHeadB,
+  fitHeadBShell,
   formatHeadAInput,
   GUARD_MODEL_BASE_URL,
   GUARD_MODEL_FILES,
@@ -271,18 +272,7 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
   }
 
   private fitShellToMaxTokens(parts: PreparedHeadBParts, maxTokens: number): PreparedHeadBParts {
-    const shell: PreparedHeadBParts = { ...parts, intent: '', steps: [] };
-    if (this.encode(renderHeadBParts(shell)).ids.length <= maxTokens) return shell;
-    for (const key of ['name', 'href', 'role', 'origin'] as const) {
-      if (this.encode(renderHeadBParts(shell)).ids.length <= maxTokens) break;
-      const fitted = this.fitStringToMaxTokens(
-        (v) => ({ ...shell, [key]: v || 'none' }),
-        shell[key],
-        maxTokens,
-      );
-      shell[key] = fitted || 'none';
-    }
-    return shell;
+    return fitHeadBShell(parts, (p) => this.encode(renderHeadBParts(p)).ids.length <= maxTokens);
   }
 
   private encodeHeadBWithBudget(input: HeadBActionInput): EncodedWindow {

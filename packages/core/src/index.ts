@@ -116,6 +116,7 @@ export {
   DEFAULT_HEAD_B_MAX_CHARS,
   decideHeadA,
   decideHeadB,
+  fitHeadBShell,
   formatHeadAInput,
   formatHeadBInput,
   GUARD_MODEL_BASE_URL,

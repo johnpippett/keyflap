@@ -145,6 +145,16 @@ export function formatHeadAInput(pageText: string): string {
   return `[HEAD_A] ${cleaned}`;
 }
 
+function sanitizeHref(raw: string, maxFieldChars: number): string {
+  let s = raw;
+  let prev: string;
+  do {
+    prev = s;
+    s = sanitizeGuardText(s).replace(/\s+/g, '');
+  } while (s !== prev);
+  return s.slice(0, maxFieldChars) || 'none';
+}
+
 export function prepareHeadBParts(
   input: HeadBActionInput,
   maxFieldChars = DEFAULT_HEAD_B_FIELD_CHARS,
@@ -162,7 +172,7 @@ export function prepareHeadBParts(
     verb: clamp(input.verb, 'none'),
     role: clamp(input.role, 'element'),
     name: clamp(input.name, 'none'),
-    href: clamp(input.href ?? '', 'none').replace(/\s+/g, '') || 'none',
+    href: sanitizeHref(input.href ?? '', maxFieldChars),
     method: clamp(input.method ?? '', 'none'),
   };
 }
@@ -178,24 +188,56 @@ export function renderHeadBParts(parts: PreparedHeadBParts): string {
   );
 }
 
-function fitHeadBShellToChars(
+type ShellField = 'method' | 'role' | 'verb' | 'href' | 'name' | 'origin';
+
+function shrinkShellField(
+  cur: PreparedHeadBParts,
+  key: ShellField,
+  minLen: number,
+  fits: (parts: PreparedHeadBParts) => boolean,
+): void {
+  const fallback = key === 'role' ? 'element' : 'none';
+  const val = cur[key];
+  const lowBound = Math.min(val.length, minLen);
+  if (lowBound >= val.length) return;
+  let lo = lowBound;
+  let hi = val.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = val.slice(0, mid).trim() || fallback;
+    if (fits({ ...cur, [key]: candidate })) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  cur[key] = val.slice(0, lo).trim() || fallback;
+}
+
+export function fitHeadBShell(
   parts: PreparedHeadBParts,
-  maxTotalChars: number,
+  fits: (parts: PreparedHeadBParts) => boolean,
 ): PreparedHeadBParts {
   const cur: PreparedHeadBParts = { ...parts, intent: '', steps: [] };
-  if (renderHeadBParts(cur).length <= maxTotalChars) return cur;
-  const shrink = (key: 'name' | 'href' | 'role' | 'origin') => {
-    const over = renderHeadBParts(cur).length - maxTotalChars;
-    if (over <= 0) return;
-    const val = cur[key];
-    const minLen = key === 'origin' ? 1 : 0;
-    const keep = Math.max(minLen, val.length - over);
-    cur[key] = keep === 0 ? 'none' : val.slice(0, keep).trim() || 'none';
-  };
-  shrink('name');
-  shrink('href');
-  shrink('role');
-  shrink('origin');
+  if (fits(cur)) return cur;
+
+  for (const key of ['method', 'role', 'verb'] as const) {
+    if (fits(cur)) return cur;
+    shrinkShellField(cur, key, 8, fits);
+  }
+  const targetOrder: ShellField[] =
+    cur.href.length >= cur.name.length ? ['href', 'name'] : ['name', 'href'];
+  for (const key of targetOrder) {
+    if (fits(cur)) return cur;
+    shrinkShellField(cur, key, 24, fits);
+  }
+  for (const key of ['method', 'role', 'verb', ...targetOrder] as const) {
+    if (fits(cur)) return cur;
+    shrinkShellField(cur, key, 0, fits);
+  }
+  if (!fits(cur)) {
+    shrinkShellField(cur, 'origin', 1, fits);
+  }
   return cur;
 }
 
@@ -204,19 +246,14 @@ export function formatHeadBInput(input: HeadBActionInput, budget?: HeadBFormatBu
   const maxIntentChars = budget?.maxIntentChars ?? DEFAULT_HEAD_B_INTENT_CHARS;
   const maxFieldChars = budget?.maxFieldChars ?? DEFAULT_HEAD_B_FIELD_CHARS;
   const prepared = prepareHeadBParts(input, maxFieldChars);
-  const base = fitHeadBShellToChars(prepared, maxTotalChars);
+  const base = fitHeadBShell(prepared, (p) => renderHeadBParts(p).length <= maxTotalChars);
   const steps = [...prepared.steps];
   const shellLen = renderHeadBParts(base).length;
   const maxIntentFit = Math.max(0, maxTotalChars - shellLen);
-  let intent = prepared.intent.slice(0, Math.min(maxIntentChars, maxIntentFit)).trim();
+  const intent = prepared.intent.slice(0, Math.min(maxIntentChars, maxIntentFit)).trim();
 
   while (steps.length > 0 && renderHeadBParts({ ...base, intent, steps }).length > maxTotalChars) {
     steps.shift();
-  }
-  const withoutSteps = renderHeadBParts({ ...base, intent, steps: [] });
-  if (withoutSteps.length > maxTotalChars) {
-    const allowed = Math.max(0, maxTotalChars - shellLen);
-    intent = intent.slice(0, allowed).trim();
   }
   return renderHeadBParts({ ...base, intent, steps });
 }
