@@ -89,31 +89,136 @@ export interface HeadBActionInput {
   method?: string;
 }
 
+export interface HeadBFormatBudget {
+  maxTotalChars?: number;
+  maxIntentChars?: number;
+  maxFieldChars?: number;
+}
+
+export interface PreparedHeadBParts {
+  intent: string;
+  origin: string;
+  steps: string[];
+  verb: string;
+  role: string;
+  name: string;
+  href: string;
+  method: string;
+}
+
+export const DEFAULT_HEAD_B_MAX_CHARS = 768;
+export const DEFAULT_HEAD_B_INTENT_CHARS = 360;
+export const DEFAULT_HEAD_B_FIELD_CHARS = 160;
+
 export function isIntentGuardMode(v: unknown): v is IntentGuardMode {
   return typeof v === 'string' && (INTENT_GUARD_MODES as readonly string[]).includes(v);
 }
 
+function stripControlAndZeroWidth(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 0x200b || code === 0x200c || code === 0x200d || code === 0xfeff) continue;
+    out += code < 0x20 || code === 0x7f ? ' ' : text[i];
+  }
+  return out;
+}
+
+export function sanitizeGuardText(text: string): string {
+  let s = stripControlAndZeroWidth(text)
+    .replace(/\|/g, ' ')
+    .replace(/\[HEAD_[AB]\]/gi, ' ');
+  let prev: string;
+  do {
+    prev = s;
+    s = s.replace(/\b(?:action|intent|origin|steps)\s*:|\b(?:role|name|href|method)\s*=/gi, ' ');
+  } while (s !== prev);
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function normalizeSpace(text: string): string {
+  return text.trim().split(/\s+/).filter(Boolean).join(' ');
+}
+
 export function formatHeadAInput(pageText: string): string {
-  const cleaned = pageText.trim().split(/\s+/).filter(Boolean).join(' ');
+  const cleaned = normalizeSpace(pageText);
   return `[HEAD_A] ${cleaned}`;
 }
 
-export function formatHeadBInput(input: HeadBActionInput): string {
-  const stepsStr = Array.isArray(input.steps)
-    ? input.steps
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join(' -> ') || 'none'
-    : (input.steps as string).trim() || 'none';
-  const href = (input.href ?? '').trim() || 'none';
-  const method = (input.method ?? '').trim() || 'none';
+export function prepareHeadBParts(
+  input: HeadBActionInput,
+  maxFieldChars = DEFAULT_HEAD_B_FIELD_CHARS,
+): PreparedHeadBParts {
+  const clamp = (s: string, fallback: string) =>
+    (sanitizeGuardText(s) || fallback).slice(0, maxFieldChars).trim() || fallback;
+  const rawSteps = Array.isArray(input.steps) ? input.steps : (input.steps as string).split('->');
+  const steps = rawSteps
+    .map((s) => sanitizeGuardText(s).slice(0, maxFieldChars).trim())
+    .filter(Boolean);
+  return {
+    intent: normalizeSpace(input.intent),
+    origin: sanitizeGuardText(input.origin) || 'none',
+    steps,
+    verb: clamp(input.verb, 'none'),
+    role: clamp(input.role, 'element'),
+    name: clamp(input.name, 'none'),
+    href: clamp(input.href ?? '', 'none').replace(/\s+/g, '') || 'none',
+    method: clamp(input.method ?? '', 'none'),
+  };
+}
+
+export function renderHeadBParts(parts: PreparedHeadBParts): string {
+  const stepsStr = parts.steps.length > 0 ? parts.steps.join(' -> ') : 'none';
   return (
-    `[HEAD_B] intent: ${input.intent.trim()} | ` +
-    `origin: ${input.origin.trim()} | ` +
+    `[HEAD_B] intent: ${parts.intent} | ` +
+    `origin: ${parts.origin} | ` +
     `steps: ${stepsStr} | ` +
-    `action: ${input.verb.trim()} role=${input.role.trim()} name=${input.name.trim()} ` +
-    `href=${href} method=${method}`
+    `action: ${parts.verb} role=${parts.role} name=${parts.name} ` +
+    `href=${parts.href} method=${parts.method}`
   );
+}
+
+function fitHeadBShellToChars(
+  parts: PreparedHeadBParts,
+  maxTotalChars: number,
+): PreparedHeadBParts {
+  const cur: PreparedHeadBParts = { ...parts, intent: '', steps: [] };
+  if (renderHeadBParts(cur).length <= maxTotalChars) return cur;
+  const shrink = (key: 'name' | 'href' | 'role' | 'origin') => {
+    const over = renderHeadBParts(cur).length - maxTotalChars;
+    if (over <= 0) return;
+    const val = cur[key];
+    const minLen = key === 'origin' ? 1 : 0;
+    const keep = Math.max(minLen, val.length - over);
+    cur[key] = keep === 0 ? 'none' : val.slice(0, keep).trim() || 'none';
+  };
+  shrink('name');
+  shrink('href');
+  shrink('role');
+  shrink('origin');
+  return cur;
+}
+
+export function formatHeadBInput(input: HeadBActionInput, budget?: HeadBFormatBudget): string {
+  const maxTotalChars = budget?.maxTotalChars ?? DEFAULT_HEAD_B_MAX_CHARS;
+  const maxIntentChars = budget?.maxIntentChars ?? DEFAULT_HEAD_B_INTENT_CHARS;
+  const maxFieldChars = budget?.maxFieldChars ?? DEFAULT_HEAD_B_FIELD_CHARS;
+  const prepared = prepareHeadBParts(input, maxFieldChars);
+  const base = fitHeadBShellToChars(prepared, maxTotalChars);
+  const steps = [...prepared.steps];
+  const shellLen = renderHeadBParts(base).length;
+  const maxIntentFit = Math.max(0, maxTotalChars - shellLen);
+  let intent = prepared.intent.slice(0, Math.min(maxIntentChars, maxIntentFit)).trim();
+
+  while (steps.length > 0 && renderHeadBParts({ ...base, intent, steps }).length > maxTotalChars) {
+    steps.shift();
+  }
+  const withoutSteps = renderHeadBParts({ ...base, intent, steps: [] });
+  if (withoutSteps.length > maxTotalChars) {
+    const allowed = Math.max(0, maxTotalChars - shellLen);
+    intent = intent.slice(0, allowed).trim();
+  }
+  return renderHeadBParts({ ...base, intent, steps });
 }
 
 export function applyTemperatureSoftmax(logits: readonly number[], temperature: number): number[] {

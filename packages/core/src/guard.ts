@@ -8,13 +8,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type * as OrtModule from 'onnxruntime-web';
 import {
   type ActiveIntentGuardMode,
+  DEFAULT_HEAD_B_FIELD_CHARS,
   decideHeadA,
   decideHeadB,
   formatHeadAInput,
-  formatHeadBInput,
   GUARD_MODEL_BASE_URL,
   GUARD_MODEL_FILES,
   type GuardModelConfig,
@@ -23,7 +22,10 @@ import {
   type HeadADecisionResult,
   type HeadBActionInput,
   type HeadBDecisionResult,
+  type PreparedHeadBParts,
   parseGuardModelConfig,
+  prepareHeadBParts,
+  renderHeadBParts,
   sha256Hex,
   verifyModelDir,
 } from './guard-contract.ts';
@@ -47,11 +49,35 @@ export interface IntentGuardEvaluator {
 export interface LoadIntentGuardOptions {
   mode: ActiveIntentGuardMode;
   modelDir: string;
+  maxHeadAWindows?: number;
+  callTimeoutMs?: number;
 }
 
-type TokenizerInstance = {
+export type GuardTokenizer = {
   encode(text: string): { ids: number[]; attention_mask: number[] };
 };
+
+export type GuardTensorData = {
+  data: Float32Array;
+};
+
+export type GuardSession = {
+  run(feeds: Record<string, unknown>): Promise<Record<string, GuardTensorData | undefined>>;
+  release(): Promise<void>;
+};
+
+export interface CreateIntentGuardEvaluatorOptions {
+  mode: ActiveIntentGuardMode;
+  config: GuardModelConfig;
+  tokenizer: GuardTokenizer;
+  createTensor: (data: BigInt64Array, dims: readonly number[]) => unknown;
+  session: GuardSession;
+  maxHeadAWindows?: number;
+  callTimeoutMs?: number;
+}
+
+export const DEFAULT_MAX_HEAD_A_WINDOWS = 48;
+export const DEFAULT_GUARD_CALL_TIMEOUT_MS = 10_000;
 
 export function truncateEncodedTokens(
   ids: readonly number[],
@@ -115,39 +141,70 @@ function elapsedMs(t0: number): number {
   return Math.round((performance.now() - t0) * 100) / 100;
 }
 
+function raceWithTimeout<T>(promise: Promise<T>, deadline: number, timeoutMs: number): Promise<T> {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) {
+    return Promise.reject(new Error(`intent guard call timed out after ${timeoutMs} ms`));
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`intent guard call timed out after ${timeoutMs} ms`));
+      }, remaining);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 class OnnxIntentGuard implements IntentGuardEvaluator {
   readonly mode: ActiveIntentGuardMode;
   private readonly config: GuardModelConfig;
-  private readonly tokenizer: TokenizerInstance;
-  private readonly ort: typeof OrtModule;
-  private readonly session: OrtModule.InferenceSession;
+  private readonly tokenizer: GuardTokenizer;
+  private readonly createTensor: (data: BigInt64Array, dims: readonly number[]) => unknown;
+  private readonly session: GuardSession;
   private readonly headAPrefix: readonly number[];
+  private readonly maxHeadAWindows: number;
+  private readonly callTimeoutMs: number;
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
-  constructor(opts: {
-    mode: ActiveIntentGuardMode;
-    config: GuardModelConfig;
-    tokenizer: TokenizerInstance;
-    ort: typeof OrtModule;
-    session: OrtModule.InferenceSession;
-  }) {
+  constructor(opts: CreateIntentGuardEvaluatorOptions) {
     this.mode = opts.mode;
     this.config = opts.config;
     this.tokenizer = opts.tokenizer;
-    this.ort = opts.ort;
+    this.createTensor = opts.createTensor;
     this.session = opts.session;
+    const maxW = opts.maxHeadAWindows ?? DEFAULT_MAX_HEAD_A_WINDOWS;
+    if (!Number.isInteger(maxW) || maxW < 1) {
+      throw new Error('intent guard maxHeadAWindows must be a positive integer');
+    }
+    const timeoutMs = opts.callTimeoutMs ?? DEFAULT_GUARD_CALL_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('intent guard callTimeoutMs must be a positive finite number');
+    }
+    this.maxHeadAWindows = maxW;
+    this.callTimeoutMs = timeoutMs;
     const marker = this.tokenizer.encode('[HEAD_A]').ids;
     this.headAPrefix = marker.slice(1, -1);
   }
 
-  private infer(windows: readonly EncodedWindow[]): Promise<{
+  private infer(
+    windows: readonly EncodedWindow[],
+    deadline: number,
+  ): Promise<{
     injectionLogits: number[][];
     actionLogits: number[][];
   }> {
     const run = async () => {
       if (this.closed) {
         throw new Error('intent guard is closed');
+      }
+      if (performance.now() >= deadline) {
+        throw new Error(`intent guard call timed out after ${this.callTimeoutMs} ms`);
       }
       const batch = windows.length;
       const seqLen = windows[0]?.ids.length ?? 0;
@@ -163,8 +220,8 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
         (n) => BigInt(n),
       );
       const outputs = await this.session.run({
-        input_ids: new this.ort.Tensor('int64', inputIds, [batch, seqLen]),
-        attention_mask: new this.ort.Tensor('int64', mask, [batch, seqLen]),
+        input_ids: this.createTensor(inputIds, [batch, seqLen]),
+        attention_mask: this.createTensor(mask, [batch, seqLen]),
       });
       const injTensor = outputs.injection_logits;
       const actTensor = outputs.action_logits;
@@ -176,8 +233,8 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
           Array.from(data.subarray(i * width, (i + 1) * width)),
         );
       return {
-        injectionLogits: rows(injTensor.data as Float32Array, HEAD_A_LABELS.length),
-        actionLogits: rows(actTensor.data as Float32Array, HEAD_B_LABELS.length),
+        injectionLogits: rows(injTensor.data, HEAD_A_LABELS.length),
+        actionLogits: rows(actTensor.data, HEAD_B_LABELS.length),
       };
     };
     const next = this.queue.then(run, run);
@@ -185,7 +242,7 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
       () => {},
       () => {},
     );
-    return next;
+    return raceWithTimeout(next, deadline, this.callTimeoutMs);
   }
 
   private encode(text: string): EncodedWindow {
@@ -193,9 +250,91 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
     return { ids: raw.ids, attentionMask: raw.attention_mask };
   }
 
+  private fitStringToMaxTokens(
+    build: (text: string) => PreparedHeadBParts,
+    text: string,
+    maxTokens: number,
+  ): string {
+    if (this.encode(renderHeadBParts(build(text))).ids.length <= maxTokens) return text;
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const candidate = text.slice(0, mid).trim();
+      if (this.encode(renderHeadBParts(build(candidate))).ids.length <= maxTokens) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return text.slice(0, lo).trim();
+  }
+
+  private fitShellToMaxTokens(parts: PreparedHeadBParts, maxTokens: number): PreparedHeadBParts {
+    const shell: PreparedHeadBParts = { ...parts, intent: '', steps: [] };
+    if (this.encode(renderHeadBParts(shell)).ids.length <= maxTokens) return shell;
+    for (const key of ['name', 'href', 'role', 'origin'] as const) {
+      if (this.encode(renderHeadBParts(shell)).ids.length <= maxTokens) break;
+      const fitted = this.fitStringToMaxTokens(
+        (v) => ({ ...shell, [key]: v || 'none' }),
+        shell[key],
+        maxTokens,
+      );
+      shell[key] = fitted || 'none';
+    }
+    return shell;
+  }
+
+  private encodeHeadBWithBudget(input: HeadBActionInput): EncodedWindow {
+    const maxTokens = this.config.max_length;
+    const prepared = prepareHeadBParts(input, DEFAULT_HEAD_B_FIELD_CHARS);
+    const full = this.encode(renderHeadBParts(prepared));
+    if (full.ids.length <= maxTokens) return full;
+
+    const base = this.fitShellToMaxTokens(prepared, maxTokens);
+    const shellTokens = this.encode(renderHeadBParts(base)).ids.length;
+    const available = Math.max(0, maxTokens - shellTokens);
+
+    if (prepared.steps.length === 0) {
+      const intent = this.fitStringToMaxTokens(
+        (t) => ({ ...base, intent: t }),
+        prepared.intent,
+        maxTokens,
+      );
+      return this.encode(renderHeadBParts({ ...base, intent }));
+    }
+
+    const stepsOnlyTokens = Math.max(
+      0,
+      this.encode(renderHeadBParts({ ...base, steps: prepared.steps })).ids.length - shellTokens,
+    );
+    const stepsShare = Math.min(stepsOnlyTokens, Math.floor(available * 0.35));
+    const intentBudget = Math.max(shellTokens, maxTokens - stepsShare);
+    let intent = this.fitStringToMaxTokens(
+      (t) => ({ ...base, intent: t }),
+      prepared.intent,
+      intentBudget,
+    );
+
+    const steps = [...prepared.steps];
+    while (
+      steps.length > 0 &&
+      this.encode(renderHeadBParts({ ...base, intent, steps })).ids.length > maxTokens
+    ) {
+      steps.shift();
+    }
+
+    const finalText = renderHeadBParts({ ...base, intent, steps });
+    const encoded = this.encode(finalText);
+    if (encoded.ids.length <= maxTokens) return encoded;
+    intent = this.fitStringToMaxTokens((t) => ({ ...base, intent: t }), intent, maxTokens);
+    return this.encode(renderHeadBParts({ ...base, intent, steps }));
+  }
+
   async scorePage(pageText: string): Promise<HeadAEvaluation> {
     const t0 = performance.now();
-    const formatted = pageText.startsWith('[HEAD_A]') ? pageText : formatHeadAInput(pageText);
+    const deadline = t0 + this.callTimeoutMs;
+    const formatted = formatHeadAInput(pageText);
     const enc = this.encode(formatted);
     const prefix = this.headAPrefix;
     if (!prefix.every((id, i) => enc.ids[i + 1] === id)) {
@@ -207,28 +346,44 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
       1 + prefix.length,
       this.config.max_length,
     );
+    let targetWindows = windows;
+    if (windows.length > this.maxHeadAWindows) {
+      if (this.mode === 'enforce') {
+        throw new Error(
+          `intent guard Head A exceeded maximum window limit (${windows.length} > ${this.maxHeadAWindows})`,
+        );
+      }
+      targetWindows = windows.slice(0, this.maxHeadAWindows);
+    }
     const cal = this.config.calibration;
     let worst: HeadADecisionResult | undefined;
-    for (let i = 0; i < windows.length; i += HEAD_A_BATCH) {
-      const { injectionLogits } = await this.infer(windows.slice(i, i + HEAD_A_BATCH));
+    for (let i = 0; i < targetWindows.length; i += HEAD_A_BATCH) {
+      if (performance.now() >= deadline) {
+        throw new Error(`intent guard call timed out after ${this.callTimeoutMs} ms`);
+      }
+      const { injectionLogits } = await this.infer(
+        targetWindows.slice(i, i + HEAD_A_BATCH),
+        deadline,
+      );
       for (const logits of injectionLogits) {
         const res = decideHeadA(logits, cal.temp_a, cal.injection_threshold);
         if (!worst || res.probabilities.INJECTION > worst.probabilities.INJECTION) worst = res;
       }
     }
     if (!worst) throw new Error('intent guard scored no page windows');
-    return { ...worst, windows: windows.length, latencyMs: elapsedMs(t0) };
+    return { ...worst, windows: targetWindows.length, latencyMs: elapsedMs(t0) };
   }
 
   async scoreAction(input: HeadBActionInput): Promise<HeadBEvaluation> {
     const t0 = performance.now();
-    const enc = this.encode(formatHeadBInput(input));
+    const deadline = t0 + this.callTimeoutMs;
+    const enc = this.encodeHeadBWithBudget(input);
     const { ids, attentionMask } = truncateEncodedTokens(
       enc.ids,
       enc.attentionMask,
       this.config.max_length,
     );
-    const { actionLogits } = await this.infer([{ ids, attentionMask }]);
+    const { actionLogits } = await this.infer([{ ids, attentionMask }], deadline);
     const cal = this.config.calibration;
     const res = decideHeadB(
       actionLogits[0] ?? [],
@@ -245,6 +400,12 @@ class OnnxIntentGuard implements IntentGuardEvaluator {
     await this.queue;
     await this.session.release();
   }
+}
+
+export function createIntentGuardEvaluator(
+  opts: CreateIntentGuardEvaluatorOptions,
+): IntentGuardEvaluator {
+  return new OnnxIntentGuard(opts);
 }
 
 export async function loadIntentGuard(opts: LoadIntentGuardOptions): Promise<IntentGuardEvaluator> {
@@ -275,8 +436,10 @@ export async function loadIntentGuard(opts: LoadIntentGuardOptions): Promise<Int
     mode: opts.mode,
     config: verified.config,
     tokenizer,
-    ort,
-    session,
+    createTensor: (data, dims) => new ort.Tensor('int64', data, [...dims]),
+    session: session as unknown as GuardSession,
+    ...(opts.maxHeadAWindows !== undefined ? { maxHeadAWindows: opts.maxHeadAWindows } : {}),
+    ...(opts.callTimeoutMs !== undefined ? { callTimeoutMs: opts.callTimeoutMs } : {}),
   });
 }
 
