@@ -322,7 +322,12 @@ describe('browser.sh refreshes exactly the browser Playwright cannot', () => {
       const text = readFileSync(file, 'utf8');
       expect(text, file).toMatch(/^ *unset TMPDIR$/m);
     }
-    for (const file of [join(LINUX, 'install.sh'), join(MACOS, 'install.sh')]) {
+    for (const file of [
+      join(LINUX, 'install.sh'),
+      join(LINUX, 'build-bundle.sh'),
+      join(MACOS, 'install.sh'),
+      join(MACOS, 'install-simple.sh'),
+    ]) {
       const text = readFileSync(file, 'utf8');
       const curlLines = text.split('\n').filter((l) => /^\s*curl\s/.test(l));
       expect(curlLines.length).toBeGreaterThan(0);
