@@ -202,6 +202,9 @@ const psUserDataDir = (pid: number): string | undefined =>
     ?.args.find((a) => a.startsWith('--user-data-dir='))
     ?.slice('--user-data-dir='.length);
 
+const devToolsActivePortAppears = (dir: string) =>
+  expect.poll(() => existsSync(join(dir, 'DevToolsActivePort')), { timeout: 5_000 }).toBe(true);
+
 describe('invariant 7: the agent has no raw CDP access, only the eight mediated tools', () => {
   let h: McpHarness;
 
@@ -447,12 +450,12 @@ describe('invariant 7: the agent has no raw CDP access, only the eight mediated 
         });
         afterAll(async () => debuggable?.close());
 
-        it('the same checks flag its port, its listener and its DevToolsActivePort file', () => {
+        it('the same checks flag its port, its listener and its DevToolsActivePort file', async () => {
           expect(cmdline(pid).some((a) => a.startsWith('--remote-debugging-port'))).toBe(true);
           expect(rawCmdline(pid)).toContain('--remote-debugging-port');
           expect(listeningSocketsOf(tree(pid)).length).toBeGreaterThan(0);
           const dir = userDataDir(pid) as string;
-          expect(existsSync(join(dir, 'DevToolsActivePort'))).toBe(true);
+          await devToolsActivePortAppears(dir);
           expect(listeningSocketsOf(tree(ours))).toEqual([]);
         });
       },
@@ -509,11 +512,11 @@ describe('invariant 7: the agent has no raw CDP access, only the eight mediated 
       });
       afterAll(async () => debuggable?.close());
 
-      it('the same checks flag its port, its listener and its DevToolsActivePort file', () => {
+      it('the same checks flag its port, its listener and its DevToolsActivePort file', async () => {
         expect(psTable().get(pid)?.raw).toContain('--remote-debugging-port');
         expect(lsofListening(psTree(pid, psTable())).length).toBeGreaterThan(0);
         const dir = psUserDataDir(pid) as string;
-        expect(existsSync(join(dir, 'DevToolsActivePort'))).toBe(true);
+        await devToolsActivePortAppears(dir);
         expect(lsofListening(psTree(ours, psTable()))).toEqual([]);
       });
     });
