@@ -99,7 +99,7 @@ enum LocalStore {
     static func saveHistory(_ h: [HistoryEntry]) { save(Array(h.prefix(500)), "history.json") }
 }
 
-private final class RedirectBlocker: NSObject, URLSessionTaskDelegate, Sendable {
+private final class RedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

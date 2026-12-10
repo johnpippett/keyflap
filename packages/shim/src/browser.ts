@@ -104,6 +104,17 @@ export async function launchManagedBrowser(
         }
         await route.continue().catch(() => {});
       });
+      await context.routeWebSocket('**/*', async (ws) => {
+        const verdict = await checkEgress(ws.url(), egressPolicy, {
+          allowWebSocket: true,
+          failOnDnsError: true,
+        }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+        if (!verdict.ok) {
+          await ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
+          return;
+        }
+        ws.connectToServer();
+      });
       await block.cover(context);
       await context.exposeBinding(
         BINDING_NAME,

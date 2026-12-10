@@ -75,7 +75,7 @@ describe('egress IP and URL SSRF blocking', () => {
 
     const devPolicy = {
       allowLocalhost: ['rp.localhost', '*.rp.localhost'],
-      blockedPorts: [8765, 8766],
+      blockedPorts: [80, 443, 8080, 8443, 8765, 8766],
       blockedOrigins: ['https://approver.example.ts.net'],
     };
     expect(checkEgressUrlSync('http://rp.localhost:3000/', devPolicy).ok).toBe(true);
@@ -92,9 +92,28 @@ describe('egress IP and URL SSRF blocking', () => {
       ok: false,
       reason: 'blocked_port',
     });
+    expect(checkEgressUrlSync('http://192.168.1.50:8765/', devPolicy)).toEqual({
+      ok: false,
+      reason: 'blocked_port',
+    });
+    expect(checkEgressUrlSync('https://192.0.2.10:443/', devPolicy).ok).toBe(true);
+    expect(checkEgressUrlSync('https://public.example:443/', devPolicy).ok).toBe(true);
+    expect(checkEgressUrlSync('https://public.example:8443/', devPolicy).ok).toBe(true);
     expect(checkEgressUrlSync('https://approver.example.ts.net/', devPolicy)).toEqual({
       ok: false,
       reason: 'blocked_origin',
+    });
+    expect(
+      checkEgressUrlSync('wss://approver.example.ts.net/ws', devPolicy, { allowWebSocket: true }),
+    ).toEqual({
+      ok: false,
+      reason: 'blocked_origin',
+    });
+    expect(
+      checkEgressUrlSync('ws://rp.localhost:8765/ws', devPolicy, { allowWebSocket: true }),
+    ).toEqual({
+      ok: false,
+      reason: 'blocked_port',
     });
   });
 
@@ -113,13 +132,20 @@ describe('egress IP and URL SSRF blocking', () => {
       }),
     ).toEqual({ ok: false, reason: 'link_local_ip' });
     expect(
+      await checkEgress('https://lan-keyflap.example:8765/', {
+        blockedPorts: [8765],
+        dnsLookup: dnsTo('10.0.0.5'),
+      }),
+    ).toEqual({ ok: false, reason: 'blocked_port' });
+    expect(
       await checkEgress('https://lan.example/', {
         blockPrivateNetworks: true,
         dnsLookup: dnsTo('10.0.0.5'),
       }),
     ).toEqual({ ok: false, reason: 'private_ip' });
     expect(
-      await checkEgress('https://public.example/', {
+      await checkEgress('https://public.example:443/', {
+        blockedPorts: [443, 8765],
         blockPrivateNetworks: true,
         dnsLookup: dnsTo('192.0.2.10'),
       }),

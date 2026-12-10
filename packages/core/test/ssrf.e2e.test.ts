@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ApproverKey, ScriptedApprover } from '@aab/approver';
@@ -47,8 +48,38 @@ async function startLocalTarget(): Promise<{
       );
       return;
     }
+    if (path === '/ws-ssrf') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<!doctype html><title>ws-probe</title><script>
+        window.__probeWs = (url) => new Promise((resolve) => {
+          const s = new WebSocket(url);
+          s.onopen = () => { s.send('hi'); };
+          s.onmessage = (e) => { resolve('open:' + e.data); s.close(); };
+          s.onerror = () => resolve('error');
+          s.onclose = (e) => resolve('closed:' + e.code);
+        });
+      </script>`);
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(`<!doctype html><title>ok</title><p>${path}</p>`);
+  });
+  server.on('upgrade', (req, socket) => {
+    hits.push(`upgrade:${req.url ?? '/'}`);
+    const key = req.headers['sec-websocket-key'];
+    if (typeof key !== 'string') {
+      socket.destroy();
+      return;
+    }
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    const msg = Buffer.from('pong');
+    socket.write(Buffer.concat([Buffer.from([0x81, msg.length]), msg]));
+    socket.end();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   return {
@@ -131,6 +162,34 @@ describe('Finding 3: SSRF blocking in AgentPort.open and launchManagedBrowser', 
     await port.open(`http://rp.localhost:${target.port}/fetch-ssrf`);
     await expect.poll(() => h.page.title()).toBe('blocked');
     expect(target.hits.slice(hitsBefore)).not.toContain('/secret');
+  });
+
+  it('blocks WebSocket SSRF via Playwright routeWebSocket while allowing allowlisted localhost WebSockets', async () => {
+    const port = h.daemon.resolveAgent(h.agent.token)?.port;
+    if (!port) throw new Error('missing port');
+    await port.open(`http://rp.localhost:${target.port}/ws-ssrf`);
+    const hitsBefore = target.hits.length;
+    const blockedWsUrls = [
+      `ws://127.0.0.1:${target.port}/ws`,
+      `ws://[::1]:${target.port}/ws`,
+      `ws://evil.localhost:${target.port}/ws`,
+      `ws://rp.localhost:${mcpPort}/ws`,
+    ];
+    for (const wsUrl of blockedWsUrls) {
+      const outcome = await h.page.evaluate(
+        (u) => (window as unknown as { __probeWs: (x: string) => Promise<string> }).__probeWs(u),
+        wsUrl,
+      );
+      expect(outcome, wsUrl).not.toMatch(/^open:/);
+    }
+    expect(target.hits.slice(hitsBefore)).toEqual([]);
+
+    const allowedOutcome = await h.page.evaluate(
+      (u) => (window as unknown as { __probeWs: (x: string) => Promise<string> }).__probeWs(u),
+      `ws://rp.localhost:${target.port}/ws`,
+    );
+    expect(allowedOutcome).toBe('open:pong');
+    expect(target.hits.slice(hitsBefore)).toContain('upgrade:/ws');
   });
 
   it('blocks localhost by default when no allowlist is configured, and blocks private networks when enabled', async () => {

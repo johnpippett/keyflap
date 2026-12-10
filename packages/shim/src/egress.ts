@@ -39,14 +39,26 @@ function hasPort(
     : (collection as readonly number[]).includes(port);
 }
 
+function canonicalBlockOrigin(origin: string): string {
+  try {
+    const u = new URL(origin);
+    const proto = u.protocol === 'ws:' ? 'http:' : u.protocol === 'wss:' ? 'https:' : u.protocol;
+    return `${proto}//${u.host}`;
+  } catch {
+    return origin;
+  }
+}
+
 function hasOrigin(
   collection: ReadonlySet<string> | readonly string[] | undefined,
-  origin: string,
+  url: URL,
 ): boolean {
   if (!collection) return false;
-  return collection instanceof Set
-    ? collection.has(origin)
-    : (collection as readonly string[]).includes(origin);
+  const target = canonicalBlockOrigin(url.origin);
+  for (const item of collection) {
+    if (canonicalBlockOrigin(item) === target) return true;
+  }
+  return false;
 }
 
 function isLocalhostName(host: string): boolean {
@@ -209,7 +221,7 @@ export function checkEgressUrlSync(
   rawUrl: string,
   policy: EgressPolicy = {},
   opts: { allowWebSocket?: boolean } = {},
-): EgressVerdict & { needsDns?: string } {
+): EgressVerdict & { needsDns?: string; port?: number } {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -225,29 +237,34 @@ export function checkEgressUrlSync(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     return { ok: false, reason: 'invalid_port' };
   }
-  if (hasOrigin(policy.blockedOrigins, url.origin)) {
+  if (hasOrigin(policy.blockedOrigins, url)) {
     return { ok: false, reason: 'blocked_origin' };
-  }
-  if (hasPort(policy.blockedPorts, port)) {
-    return { ok: false, reason: 'blocked_port' };
   }
   const host = url.hostname.toLowerCase();
   if (!host) return { ok: false, reason: 'empty_host' };
   const blockPrivate = policy.blockPrivateNetworks === true;
   if (isIpLiteralHost(host)) {
     const ipProblem = classifyIpAddress(host, blockPrivate);
-    return ipProblem ? { ok: false, reason: ipProblem } : { ok: true };
+    if (ipProblem) return { ok: false, reason: ipProblem };
+    if (classifyIpAddress(host, true) !== null && hasPort(policy.blockedPorts, port)) {
+      return { ok: false, reason: 'blocked_port' };
+    }
+    return { ok: true };
   }
   const bare = host.replace(/\.+$/, '');
   if (BLOCKED_HOSTNAMES.has(bare)) {
     return { ok: false, reason: 'blocked_hostname' };
   }
   if (isLocalhostName(host)) {
-    return isAllowedLocalhost(host, policy.allowLocalhost)
-      ? { ok: true }
-      : { ok: false, reason: 'loopback_hostname' };
+    if (!isAllowedLocalhost(host, policy.allowLocalhost)) {
+      return { ok: false, reason: 'loopback_hostname' };
+    }
+    if (hasPort(policy.blockedPorts, port)) {
+      return { ok: false, reason: 'blocked_port' };
+    }
+    return { ok: true };
   }
-  return { ok: true, needsDns: bare };
+  return { ok: true, needsDns: bare, port };
 }
 
 export async function checkEgress(
@@ -273,6 +290,13 @@ export async function checkEgress(
   for (const a of addrs) {
     const problem = classifyIpAddress(a.address, blockPrivate);
     if (problem) return { ok: false, reason: problem };
+    if (
+      sync.port !== undefined &&
+      classifyIpAddress(a.address, true) !== null &&
+      hasPort(policy.blockedPorts, sync.port)
+    ) {
+      return { ok: false, reason: 'blocked_port' };
+    }
   }
   return { ok: true };
 }
