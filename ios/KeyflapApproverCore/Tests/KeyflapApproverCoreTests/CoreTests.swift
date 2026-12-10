@@ -199,6 +199,80 @@ final class StatementCheckTests: XCTestCase {
         XCTAssertThrowsError(try check(try statement(["kind": .string("approver.add"), "verifiedOrigin": .string(origin),
                                                       "credentialId": .string("other"), "clientDataHash": .string(hash)]),
                                        r, descriptor: descriptor))
+
+        // Finding 8: .pair parity (!s.strong, s.rpId == brokerOrigin host, descriptor device type).
+        XCTAssertThrowsError(try check(try statement([
+            "kind": .string("approver.add"), "verifiedOrigin": .string(origin),
+            "rpId": .string("broker.tail1234.ts.net"), "credentialId": .string("kid"),
+            "clientDataHash": .string(hash), "intentHash": .string(hash), "strong": .bool(true),
+        ]), r, descriptor: descriptor)) { error in
+            XCTAssertEqual(error as? StatementError, .mismatch("kind"))
+        }
+        XCTAssertThrowsError(try check(try statement([
+            "kind": .string("approver.add"), "verifiedOrigin": .string(origin),
+            "rpId": .string("other.tail1234.ts.net"), "credentialId": .string("kid"),
+            "clientDataHash": .string(hash), "intentHash": .string(hash),
+        ]), r, descriptor: descriptor)) { error in
+            XCTAssertEqual(error as? StatementError, .mismatch("new phone's key"))
+        }
+        let passkeyDesc = "aab-approver-add-v1\n" + CanonicalJSON.encode(.object([
+            "credentialId": .string("kid"), "origin": .string(origin),
+            "rpId": .string("broker.tail1234.ts.net"), "x": .string("xx"), "y": .string("yy"),
+        ]))
+        let passkeyHash = ApproverEncoding.sha256B64url(passkeyDesc)
+        let passkeyPairReq = PendingRequest(id: "r1", createdAt: now, expiresAt: now + 100_000,
+                                            kind: .pair(PairView(requestedAt: now,
+                                                                 check: ApproverEncoding.checkCode(descriptor: passkeyDesc),
+                                                                 newDevice: "ios-app")))
+        let passkeyPairStmt = try statement([
+            "kind": .string("approver.add"), "verifiedOrigin": .string(origin),
+            "rpId": .string("broker.tail1234.ts.net"), "credentialId": .string("kid"),
+            "clientDataHash": .string(passkeyHash), "intentHash": .string(passkeyHash),
+        ])
+        XCTAssertThrowsError(try check(passkeyPairStmt, passkeyPairReq, descriptor: passkeyDesc))
+    }
+
+    func testFinding4EnforcesHttpsOrLocalhostOnVerifiedOrigin() throws {
+        for badOrigin in ["http://github.com", "http://login.github.com:8080", "ftp://github.com"] {
+            let r = request(display(site: badOrigin))
+            let s = try statement(["verifiedOrigin": .string(badOrigin)])
+            XCTAssertThrowsError(try check(s, r), badOrigin) { error in
+                XCTAssertEqual(error as? StatementError, .mismatch("site"))
+            }
+        }
+        let localOrigin = "http://rp.localhost:3000"
+        try check(
+            try statement(["verifiedOrigin": .string(localOrigin), "rpId": .string("rp.localhost")]),
+            request(display(site: localOrigin))
+        )
+
+        let badBroker = "http://approver.example.net:8766"
+        let badDesc = ApproverEncoding.nativeApproverDescriptor(keyId: "kid", x: "xx", y: "yy", origin: badBroker)
+        let badHash = ApproverEncoding.sha256B64url(badDesc)
+        let badPairReq = PendingRequest(id: "r1", createdAt: now, expiresAt: now + 100_000,
+                                        kind: .pair(PairView(requestedAt: now,
+                                                             check: ApproverEncoding.checkCode(descriptor: badDesc),
+                                                             newDevice: "ios-app")))
+        let badPairStmt = try statement([
+            "kind": .string("approver.add"), "verifiedOrigin": .string(badBroker),
+            "rpId": .string("approver.example.net"), "credentialId": .string("kid"),
+            "clientDataHash": .string(badHash), "intentHash": .string(badHash),
+        ])
+        XCTAssertThrowsError(try StatementCheck.verify(badPairStmt, for: badPairReq, descriptor: badDesc, brokerOrigin: badBroker, now: now))
+
+        let localBroker = "http://approver.localhost:8766"
+        let localDesc = ApproverEncoding.nativeApproverDescriptor(keyId: "kid", x: "xx", y: "yy", origin: localBroker)
+        let localHash = ApproverEncoding.sha256B64url(localDesc)
+        let localPairReq = PendingRequest(id: "r1", createdAt: now, expiresAt: now + 100_000,
+                                          kind: .pair(PairView(requestedAt: now,
+                                                               check: ApproverEncoding.checkCode(descriptor: localDesc),
+                                                               newDevice: "ios-app")))
+        let localPairStmt = try statement([
+            "kind": .string("approver.add"), "verifiedOrigin": .string(localBroker),
+            "rpId": .string("approver.localhost"), "credentialId": .string("kid"),
+            "clientDataHash": .string(localHash), "intentHash": .string(localHash),
+        ])
+        try StatementCheck.verify(localPairStmt, for: localPairReq, descriptor: localDesc, brokerOrigin: localBroker, now: now)
     }
 
     func testHostWithinRpId() {

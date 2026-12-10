@@ -78,13 +78,24 @@ globalThis.AabCheck = (() => {
   const isInt = (v) => Number.isSafeInteger(v);
   const isStr = (v) => typeof v === 'string' && v.length > 0;
 
-  function hostWithin(origin, rpId) {
-    let host;
+  const isLocalhost = (host) => host === 'localhost' || host.endsWith('.localhost');
+
+  function originHost(origin) {
+    let u;
     try {
-      host = new URL(origin).hostname;
+      u = new URL(origin);
     } catch {
-      return false;
+      return null;
     }
+    if (u.origin !== origin) return null;
+    if (u.protocol === 'https:') return u.hostname;
+    if (u.protocol === 'http:' && isLocalhost(u.hostname)) return u.hostname;
+    return null;
+  }
+
+  function hostWithin(origin, rpId) {
+    const host = originHost(origin);
+    if (!host) return false;
     if (!isStr(rpId) || rpId.startsWith('.') || rpId !== rpId.toLowerCase()) return false;
     return host === rpId || host.endsWith(`.${rpId}`);
   }
@@ -143,15 +154,17 @@ globalThis.AabCheck = (() => {
       }
       const d = parseDescriptor(o.descriptor);
       const origin = o.origin;
+      const host = originHost(origin);
       if (
         !d ||
+        !host ||
         s.clientDataHash !== (await sha256B64url(o.descriptor)) ||
         (await checkCode(o.descriptor)) !== r.check ||
         d.id !== s.credentialId ||
         d.origin !== origin ||
         d.newDevice !== r.newDevice ||
         s.verifiedOrigin !== origin ||
-        s.rpId !== new URL(origin).hostname
+        s.rpId !== host
       ) {
         fail("new phone's key");
       }

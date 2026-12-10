@@ -117,6 +117,8 @@ export async function runCoreService(
         return {
           approver,
           handoffs: approver,
+          origin: approver.origin,
+          listenUrl: approver.listenUrl,
           close: async () => {
             await approver.close();
             apns?.close();
@@ -130,6 +132,12 @@ export async function runCoreService(
       ...(channel ? { browserChannel: channel } : {}),
       ...(launchd ? { browserSandbox: true } : {}),
       browserState: { persist: cfg.browser.persist },
+      egress: {
+        allowLocalhost: cfg.browser.allowLocalhost ?? false,
+        blockPrivateNetworks: cfg.browser.blockPrivateNetworks ?? false,
+        blockedPorts: [cfg.mcp.port, cfg.approver.listen.port],
+        blockedOrigins: [cfg.approver.origin],
+      },
       ...(cfg.intentGuard && cfg.intentGuard.mode !== 'off'
         ? {
             intentGuard: {

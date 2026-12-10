@@ -212,6 +212,32 @@ describe('service config', () => {
       mode: 'headless',
       persist: true,
     });
+    const withEgress = {
+      ...core,
+      browser: {
+        mode: 'headless',
+        persist: true,
+        allowLocalhost: ['rp.localhost'],
+        blockPrivateNetworks: true,
+      },
+    };
+    expect(parseLinux(JSON.stringify(withEgress)).browser).toEqual(withEgress.browser);
+    expect(() =>
+      parseLinux(
+        JSON.stringify({
+          ...core,
+          browser: { mode: 'headless', allowLocalhost: ['not-local.example'] },
+        }),
+      ),
+    ).toThrow(/browser\.allowLocalhost/);
+    expect(() =>
+      parseLinux(
+        JSON.stringify({
+          ...core,
+          browser: { mode: 'headless', allowLocalhost: ['BAD HOST'] },
+        }),
+      ),
+    ).toThrow(/browser\.allowLocalhost/);
     expect(() =>
       parseLinux(JSON.stringify({ ...core, browser: { mode: 'headless', persist: 'no' } })),
     ).toThrow(/persist must be true or false/);

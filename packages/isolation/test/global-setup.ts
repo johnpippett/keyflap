@@ -321,6 +321,21 @@ export default async function setup(project: TestProject) {
       },
     };
 
+    c.exec(
+      [
+        NODE,
+        '-e',
+        `const fs = require('node:fs');
+         const p = '/etc/keyflap/core.json';
+         const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+         cfg.browser.allowLocalhost = ['rp.localhost', 'rp5.localhost'];
+         fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\\n');`,
+      ],
+      { check: true },
+    );
+    c.exec(['systemctl', 'restart', 'keyflap-core.service'], { check: true });
+    waitReady();
+
     const status = JSON.parse(c.exec(['keyflap', 'status', '--json'], { check: true }).stdout) as {
       service: { core: { mcpUrl: string } };
     };

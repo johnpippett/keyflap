@@ -3,7 +3,12 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Approver, HandoffSurface } from '@aab/approver';
 import type { AgentResolver, ToolCallObserver } from '@aab/mcp';
-import { type BrowserChannel, launchManagedBrowser, type ManagedBrowser } from '@aab/shim';
+import {
+  type BrowserChannel,
+  type EgressPolicy,
+  launchManagedBrowser,
+  type ManagedBrowser,
+} from '@aab/shim';
 import type { TrustedApproverKeys } from '@aab/signer/approval';
 import type { ApproverAddress } from '@aab/signer/approver-address';
 import { connectSigner, type SignerHandle, spawnSigner } from '@aab/signer/client';
@@ -113,6 +118,7 @@ export interface DaemonOptions {
   revokeWatchMs?: number;
   browserState?: { persist?: boolean; saveMs?: number; fullSaveMs?: number };
   intentGuard?: IntentGuardConfig & { evaluator?: IntentGuardEvaluator };
+  egress?: EgressPolicy;
 }
 
 export interface ApproverDeps {
@@ -124,6 +130,8 @@ export interface ApproverDeps {
 export interface ApproverHandle {
   approver: Approver;
   handoffs?: HandoffSurface;
+  origin?: string;
+  listenUrl?: string;
   close(): Promise<void>;
 }
 
@@ -189,6 +197,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     let auditBefore: (event: string, fields: Record<string, unknown>) => void = () => {
       throw new Error('the audit log is not open yet');
     };
+    const blockedPorts = new Set<number>(opts.egress?.blockedPorts ?? []);
+    const blockedOrigins = new Set<string>(opts.egress?.blockedOrigins ?? []);
+    const recordPortFromUrl = (raw: string | undefined) => {
+      if (!raw) return;
+      try {
+        const u = new URL(raw);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+        const p = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+        if (Number.isInteger(p) && p > 0) blockedPorts.add(p);
+      } catch {}
+    };
+    const recordOrigin = (raw: string | undefined) => {
+      if (!raw) return;
+      try {
+        blockedOrigins.add(new URL(raw).origin);
+      } catch {}
+    };
+    if (typeof opts.mcpPort === 'number' && opts.mcpPort > 0) blockedPorts.add(opts.mcpPort);
+    if (opts.approverAddress) {
+      recordOrigin(opts.approverAddress.origin);
+      recordPortFromUrl(opts.approverAddress.target);
+    }
+    const egress: EgressPolicy = {
+      ...(opts.egress ?? {}),
+      blockedPorts,
+      blockedOrigins,
+    };
+
     let approver = opts.approver as Approver;
     let handoffSurface: HandoffSurface | null = null;
     if (opts.makeApprover) {
@@ -200,6 +236,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       teardown.push(() => h.close());
       approver = h.approver;
       handoffSurface = h.handoffs ?? null;
+      recordOrigin(h.origin);
+      recordPortFromUrl(h.listenUrl);
     }
     const safeAudit = (event: string, fields: Record<string, unknown>) => {
       try {
@@ -250,6 +288,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       ...(opts.browserChannel ? { channel: opts.browserChannel } : {}),
       ...(opts.browserSandbox ? { sandbox: true } : {}),
       ...(opts.launchArgs ? { launchArgs: opts.launchArgs } : {}),
+      egress,
     });
     teardown.push(() => browser.close());
     const isActive = (id: string) => registry.byId(id) !== null;
@@ -359,6 +398,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
           ...(sourceSync ? { refreshCredentials: () => sourceSync.refreshIfStale() } : {}),
           handoffs,
           intentGuard,
+          egress,
         });
         ports.set(agent.id, port);
       }
@@ -404,6 +444,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       });
       teardown.push(() => mcp.close());
       mcpUrl = mcp.url;
+      recordPortFromUrl(mcp.url);
     }
 
     let stopped: Promise<void> | null = null;

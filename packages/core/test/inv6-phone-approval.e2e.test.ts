@@ -84,6 +84,7 @@ async function startPhoneSetup(
     trustedApproverKeys: {},
     highRiskDomains: opts.highRisk ?? ['rp.localhost'],
     approvalTimeoutMs: 30_000,
+    egress: { allowLocalhost: true },
     makeApprover: async ({ signer, audit, auditBefore }) => {
       approver = await PhoneApprover.start({
         dir: join(dataDir, 'approver'),

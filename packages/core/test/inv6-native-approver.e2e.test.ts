@@ -158,6 +158,7 @@ describe('invariant 6: the native iOS approver approves high-risk sign-ins with 
       trustedApproverKeys: {},
       highRiskDomains: ['rp.localhost'],
       approvalTimeoutMs: 30_000,
+      egress: { allowLocalhost: true },
       makeApprover: async ({ signer, audit, auditBefore }) => {
         approver = await PhoneApprover.start({
           dir: join(dataDir, 'approver'),

@@ -99,9 +99,22 @@ enum LocalStore {
     static func saveHistory(_ h: [HistoryEntry]) { save(Array(h.prefix(500)), "history.json") }
 }
 
+private final class RedirectBlocker: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 /// URLSession without cookies, caches or credentials storage: the bearer token is the
-/// only credential, and responses are never kept.
+/// only credential, and responses are never kept. Redirects are refused.
 struct URLSessionTransport: HTTPTransport {
+    private static let redirectBlocker = RedirectBlocker()
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
@@ -110,7 +123,7 @@ struct URLSessionTransport: HTTPTransport {
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.timeoutIntervalForRequest = 15
         c.waitsForConnectivity = false
-        return URLSession(configuration: c)
+        return URLSession(configuration: c, delegate: redirectBlocker, delegateQueue: nil)
     }()
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -119,7 +132,9 @@ struct URLSessionTransport: HTTPTransport {
         for (k, v) in request.headers { r.setValue(v, forHTTPHeaderField: k) }
         r.httpBody = request.body
         let (data, response) = try await Self.session.data(for: r)
-        guard let http = response as? HTTPURLResponse else { throw BrokerError.badResponse }
+        guard let http = response as? HTTPURLResponse, !(300..<400).contains(http.statusCode) else {
+            throw BrokerError.badResponse
+        }
         return HTTPResponse(status: http.statusCode, body: data.prefix(256 * 1024))
     }
 }

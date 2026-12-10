@@ -15,6 +15,9 @@ export interface CdpMessage {
     };
     executionContextId?: number;
     frame?: { id?: string };
+    requestId?: string;
+    redirectedRequestId?: string;
+    request?: { url?: string };
   };
 }
 interface CrSession {
@@ -75,6 +78,7 @@ export function installNativeWebAuthnBlock(
   browser: Browser,
   opts: {
     observe?: (msg: CdpMessage) => void;
+    allowRedirect?: (url: string) => Promise<boolean>;
   } = {},
 ): NativeWebAuthnBlock {
   const conn = crConnectionOf(browser);
@@ -128,6 +132,33 @@ export function installNativeWebAuthnBlock(
     try {
       opts.observe?.(msg);
     } catch {}
+    if (
+      opts.allowRedirect &&
+      msg.method === 'Fetch.requestPaused' &&
+      typeof msg.params?.redirectedRequestId === 'string' &&
+      typeof msg.params?.requestId === 'string'
+    ) {
+      const requestId = msg.params.requestId;
+      const url = msg.params.request?.url ?? '';
+      const session =
+        typeof msg.sessionId === 'string' ? conn._sessions.get(msg.sessionId) : conn.rootSession;
+      void opts
+        .allowRedirect(url)
+        .then(
+          (ok) => ok,
+          () => false,
+        )
+        .then((ok) => {
+          if (ok) {
+            onmessage(msg);
+          } else {
+            void session
+              ?.send('Fetch.failRequest', { requestId, errorReason: 'AccessDenied' })
+              .catch(() => {});
+          }
+        });
+      return;
+    }
     onmessage(msg);
   };
 

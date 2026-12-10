@@ -47,6 +47,8 @@ export interface CoreServiceConfig {
     | { mode: 'xvfb'; xvfbBin: string; display: number }
   ) & {
     persist: boolean;
+    allowLocalhost?: string[];
+    blockPrivateNetworks?: boolean;
   };
   intentGuard?: IntentGuardServiceConfig;
 }
@@ -167,10 +169,40 @@ export function parseCoreConfig(
     if (b.persist !== undefined && typeof b.persist !== 'boolean') {
       throw new ConfigError('browser.persist must be true or false');
     }
+    if (b.blockPrivateNetworks !== undefined && typeof b.blockPrivateNetworks !== 'boolean') {
+      throw new ConfigError('browser.blockPrivateNetworks must be true or false');
+    }
+    let allowLocalhost: string[] | undefined;
+    if (b.allowLocalhost !== undefined) {
+      if (
+        !Array.isArray(b.allowLocalhost) ||
+        b.allowLocalhost.some(
+          (h) =>
+            typeof h !== 'string' ||
+            !DOMAIN_RE.test(h) ||
+            (h !== 'localhost' && !h.endsWith('.localhost')),
+        )
+      ) {
+        throw new ConfigError(
+          'browser.allowLocalhost must be a list of lower-case localhost or *.localhost hostnames',
+        );
+      }
+      allowLocalhost = b.allowLocalhost as string[];
+    }
     const persist = b.persist !== false;
+    const egressExtras = {
+      ...(allowLocalhost ? { allowLocalhost } : {}),
+      ...(b.blockPrivateNetworks !== undefined
+        ? { blockPrivateNetworks: b.blockPrivateNetworks }
+        : {}),
+    };
     if (b.mode === 'xvfb') {
       if (platform === 'darwin') throw new ConfigError(`browser.mode xvfb ${XVFB_LINUX_ONLY}`);
-      only(b, ['mode', 'xvfbBin', 'display', 'persist'], 'browser');
+      only(
+        b,
+        ['mode', 'xvfbBin', 'display', 'persist', 'allowLocalhost', 'blockPrivateNetworks'],
+        'browser',
+      );
       const display = b.display;
       if (
         typeof display !== 'number' ||
@@ -180,9 +212,15 @@ export function parseCoreConfig(
       ) {
         throw new ConfigError('browser.display must be a display number (1..999)');
       }
-      browser = { mode: 'xvfb', xvfbBin: absPath(b.xvfbBin, 'browser.xvfbBin'), display, persist };
+      browser = {
+        mode: 'xvfb',
+        xvfbBin: absPath(b.xvfbBin, 'browser.xvfbBin'),
+        display,
+        persist,
+        ...egressExtras,
+      };
     } else if (b.mode === 'headless') {
-      only(b, ['mode', 'channel', 'persist'], 'browser');
+      only(b, ['mode', 'channel', 'persist', 'allowLocalhost', 'blockPrivateNetworks'], 'browser');
       if (b.channel !== undefined && b.channel !== 'chromium') {
         throw new ConfigError(
           'browser.channel must be chromium (the full browser in new headless mode) or absent',
@@ -192,6 +230,7 @@ export function parseCoreConfig(
         mode: 'headless',
         ...(b.channel === 'chromium' ? { channel: 'chromium' } : {}),
         persist,
+        ...egressExtras,
       };
     } else {
       throw new ConfigError('browser.mode must be headless or xvfb');

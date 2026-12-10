@@ -32,6 +32,7 @@ public struct OriginParts: Equatable, Sendable {
     }
 
     public var isLocalhost: Bool { host == "localhost" || host.hasSuffix(".localhost") }
+    public var isSecureOrigin: Bool { scheme == "https" || (scheme == "http" && isLocalhost) }
 }
 
 /// The one-time pairing link the broker prints (and shows as a QR code):

@@ -71,6 +71,33 @@ final class ParityTests: XCTestCase {
             "Keyflap can't check the approval address right now. Try again in a moment."
         )
     }
+
+    func testURLSessionTransportRefusesHTTPRedirects() throws {
+        let session = URLSessionTransport.session
+        let delegate = try XCTUnwrap(session.delegate as? URLSessionTaskDelegate)
+        let originURL = try XCTUnwrap(URL(string: "https://approver.example.test/api/native/state"))
+        let redirectURL = try XCTUnwrap(URL(string: "https://evil.example.test/steal"))
+        let task = session.dataTask(with: originURL)
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: originURL,
+            statusCode: 302,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Location": redirectURL.absoluteString]
+        ))
+        var resolved: URLRequest? = URLRequest(url: redirectURL)
+        let done = expectation(description: "redirect callback invoked")
+        delegate.urlSession?(
+            session,
+            task: task,
+            willPerformHTTPRedirection: response,
+            newRequest: URLRequest(url: redirectURL)
+        ) { req in
+            resolved = req
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 1.0)
+        XCTAssertNil(resolved)
+    }
 }
 
 private actor ScriptedTransport: HTTPTransport {

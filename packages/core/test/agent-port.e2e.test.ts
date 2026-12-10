@@ -66,7 +66,7 @@ describe('agent browser port', () => {
     });
 
     it('navigation failures are tool errors', async () => {
-      await expect(port.open('http://127.0.0.1:1/')).rejects.toThrow(/navigation failed/);
+      await expect(port.open('http://rp.localhost:1/')).rejects.toThrow(/navigation failed/);
     });
   });
 
