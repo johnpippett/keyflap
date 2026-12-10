@@ -108,9 +108,10 @@ install_chrome_for_testing() {
     asset=$(cft_asset "$platform" "$kind") || cft_fail "no $kind Chrome for Testing asset for $platform"
     inner=$(cft_inner "$platform" "$kind") || cft_fail "no $kind Chrome for Testing directory for $platform"
     revision=$(cft_revision "$kind") || cft_fail "unknown browser kind $kind"
-    cft_tmp=$(mktemp -d "${TMPDIR:-/tmp}/keyflap-cft.XXXXXX")
+    mkdir -p "$browsers"
+    cft_tmp=$(mktemp -d "$browsers/.cft.XXXXXX")
     url=https://storage.googleapis.com/chrome-for-testing-public/$CHROME_FOR_TESTING_VERSION/$platform/$asset
-    curl -fSL --proto '=https' --tlsv1.2 -o "$cft_tmp/$asset" "$url" ||
+    curl -fSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$cft_tmp/$asset" "$url" ||
       cft_fail "the Chrome for Testing download failed: $url"
     expected=$(cft_sha256 "$platform" "$kind") || cft_fail "no pinned SHA-256 for $platform $kind"
     [[ -n $expected ]] || cft_fail "no pinned SHA-256 for $platform $kind"

@@ -27,6 +27,7 @@
 main() {
   set -euo pipefail
   umask 022
+  unset TMPDIR
 
   local version='@KEYFLAP_VERSION@'
   local release_base='https://github.com/johnpippett/keyflap/releases/download'

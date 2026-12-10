@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -233,6 +234,66 @@ describe('guard CLI commands (dev and service mode)', () => {
     expect(status.mode).toBe('off');
   });
 
+  it('serviceGuardEnable enforces rootOnlyProblem on --model-dir before verifying or writing config', async () => {
+    const dir = mkTemp();
+    const untrustedModelDir = mkTemp();
+    const symlinkModelDir = join(dir, 'guard-link');
+    symlinkSync(untrustedModelDir, symlinkModelDir);
+    const coreCfgPath = join(dir, 'core.json');
+    const baseCore = buildServiceConfigs(
+      { approverOrigin: 'https://box.tail1.ts.net', tls: false, highRisk: [] },
+      LINUX_SERVICE_PATHS,
+      'linux',
+    ).core;
+    const original = JSON.stringify(baseCore);
+    writeFileSync(coreCfgPath, original);
+    const paths: ServicePaths = {
+      ...LINUX_SERVICE_PATHS,
+      prefix: dir,
+      coreConfig: coreCfgPath,
+    };
+    const rootSys: System = { ...realSystem(), uid: 0, gid: 0 };
+    const fakeManager: ServiceManager = {
+      kind: 'systemd',
+      installer: 'install.sh',
+      unit: (n) => `keyflap-${n}`,
+      user: (n) => `keyflap-${n}`,
+      active: async () => ({ active: false, state: 'inactive' }),
+      installed: async () => true,
+      statusCommand: () => '',
+      logsCommand: () => '',
+      restartCommands: () => [],
+      reloadCommands: [],
+      signerDropIns: null,
+      socketsFix: '',
+      daemonHint: '',
+    };
+
+    if (process.getuid?.() !== 0) {
+      await expect(
+        serviceGuardEnable(
+          { mode: 'audit', modelDir: untrustedModelDir, paths, m: fakeManager, sys: rootSys },
+          () => {},
+        ),
+      ).rejects.toThrow(/must be owned by root/);
+    }
+    await expect(
+      serviceGuardEnable(
+        { mode: 'audit', modelDir: symlinkModelDir, paths, m: fakeManager, sys: rootSys },
+        () => {},
+      ),
+    ).rejects.toThrow(/must be owned by root/);
+    expect(readFileSync(coreCfgPath, 'utf8')).toBe(original);
+
+    const trustedStubSys: System = { ...rootSys, rootOnlyProblem: () => null };
+    await expect(
+      serviceGuardEnable(
+        { mode: 'audit', modelDir: untrustedModelDir, paths, m: fakeManager, sys: trustedStubSys },
+        () => {},
+      ),
+    ).rejects.toThrow(/not ready/);
+  });
+
   const realModelDir = process.env.KEYFLAP_GUARD_MODEL_DIR ?? '';
   const hasRealBundle =
     realModelDir.length > 0 && existsSync(join(realModelDir, 'guard-int8.onnx'));
@@ -278,6 +339,8 @@ describe('guard CLI commands (dev and service mode)', () => {
         ...realSystem(),
         uid: 0,
         gid: 0,
+        rootOnlyProblem: (p, want) =>
+          p === join(svcDir, 'guard') ? null : realSystem().rootOnlyProblem(p, want),
         writeRootFile(p, data, o) {
           writeFileSync(p, data, { mode: o.mode });
         },

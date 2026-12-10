@@ -1,7 +1,10 @@
 import {
   chmodSync,
-  lstatSync,
+  closeSync,
+  constants,
+  fstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -295,13 +298,17 @@ export interface InstallGuardModelResult {
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const MAX_MODEL_REDIRECTS = 10;
 
-export function validateModelBaseUrl(rawUrl: string): string {
+function parseAllowedModelUrl(rawUrl: string, requireHttps = false): URL {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
     throw new Error(`invalid guard model URL: "${rawUrl}"`);
+  }
+  if (requireHttps && parsed.protocol !== 'https:') {
+    throw new Error('guard model download redirect must stay on https://');
   }
   if (
     parsed.protocol !== 'https:' &&
@@ -309,7 +316,82 @@ export function validateModelBaseUrl(rawUrl: string): string {
   ) {
     throw new Error('guard model download URL must use https://');
   }
-  return parsed.href.replace(/\/+$/, '');
+  return parsed;
+}
+
+export function validateModelBaseUrl(rawUrl: string): string {
+  return parseAllowedModelUrl(rawUrl).href.replace(/\/+$/, '');
+}
+
+async function fetchGuardAsset(
+  fetchFn: typeof fetch,
+  url: string,
+  filename: string,
+): Promise<Response> {
+  const requireHttps = new URL(url).protocol === 'https:';
+  let currentUrl = url;
+  for (let redirects = 0; redirects <= MAX_MODEL_REDIRECTS; redirects += 1) {
+    const res = await fetchFn(currentUrl, { redirect: 'manual' });
+    if (res.type === 'opaqueredirect') {
+      throw new Error(`refusing unverified redirect for ${filename}`);
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
+      const location = res.headers.get('location');
+      if (!location) {
+        throw new Error(`download failed for ${filename}: HTTP ${res.status} without location`);
+      }
+      if (redirects === MAX_MODEL_REDIRECTS) {
+        throw new Error(`too many redirects downloading ${filename}`);
+      }
+      currentUrl = parseAllowedModelUrl(new URL(location, currentUrl).href, requireHttps).href;
+      continue;
+    }
+    if (res.url) {
+      try {
+        parseAllowedModelUrl(res.url, requireHttps);
+      } catch (err) {
+        await res.body?.cancel().catch(() => {});
+        throw err;
+      }
+    }
+    return res;
+  }
+  throw new Error(`too many redirects downloading ${filename}`);
+}
+
+function readLocalModelFile(sourceDir: string, filename: string, expectedBytes: number): Buffer {
+  const srcPath = join(sourceDir, filename);
+  const flags =
+    constants.O_RDONLY |
+    constants.O_NOFOLLOW |
+    (constants.O_NONBLOCK ?? 0) |
+    (constants.O_NOCTTY ?? 0);
+  let fd: number;
+  try {
+    fd = openSync(srcPath, flags);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      throw new Error(`missing ${filename} in ${sourceDir}`);
+    }
+    if (code === 'ELOOP') {
+      throw new Error(`${srcPath} must be a regular non-symlink file`);
+    }
+    throw new Error(`cannot open ${filename} in ${sourceDir}: ${code ?? 'error'}`);
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) {
+      throw new Error(`${srcPath} must be a regular non-symlink file`);
+    }
+    if (st.size !== expectedBytes) {
+      throw new Error(`${filename} size mismatch: expected ${expectedBytes} bytes, got ${st.size}`);
+    }
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 async function readBoundedResponse(
@@ -372,25 +454,10 @@ export async function installGuardModel(
     for (const spec of GUARD_MODEL_FILES) {
       let buf: Buffer;
       if (opts.sourceDir !== undefined) {
-        const srcPath = join(opts.sourceDir, spec.filename);
-        let st: ReturnType<typeof lstatSync>;
-        try {
-          st = lstatSync(srcPath);
-        } catch {
-          throw new Error(`missing ${spec.filename} in ${opts.sourceDir}`);
-        }
-        if (!st.isFile() || st.isSymbolicLink()) {
-          throw new Error(`${srcPath} must be a regular non-symlink file`);
-        }
-        if (st.size !== spec.bytes) {
-          throw new Error(
-            `${spec.filename} size mismatch: expected ${spec.bytes} bytes, got ${st.size}`,
-          );
-        }
-        buf = readFileSync(srcPath);
+        buf = readLocalModelFile(opts.sourceDir, spec.filename, spec.bytes);
       } else {
         const url = `${baseUrl}/${spec.filename}`;
-        const res = await fetchFn(url, { redirect: 'follow' });
+        const res = await fetchGuardAsset(fetchFn, url, spec.filename);
         buf = await readBoundedResponse(res, spec.bytes, spec.filename);
       }
 
