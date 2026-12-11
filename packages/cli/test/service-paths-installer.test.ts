@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LINUX_SERVICE_PATHS as SERVICE_PATHS } from '../src/service/paths.ts';
@@ -79,13 +81,55 @@ describe('SERVICE_PATHS names exactly what packages/install/linux creates', () =
     }
   });
 
-  it('the wrapper is installed where the CLI says, and runs code under the prefix', () => {
+  it('the wrapper is installed where the CLI says, and runs code under the prefix with a clean environment', () => {
     expect(installSh).toContain(`"$here/keyflap-wrapper.sh" ${SERVICE_PATHS.wrapper}`);
+    execFileSync('sh', ['-n', join(LINUX, 'keyflap-wrapper.sh')], { stdio: 'pipe' });
+    expect(wrapper).toMatch(/^exec \/usr\/bin\/env -i \\$/m);
+    expect(wrapper).toContain('KEYFLAP_MODE=service');
     expect(wrapper).toMatch(
       new RegExp(
-        `^exec ${SERVICE_PATHS.prefix}/node/bin/node .* ${SERVICE_PATHS.prefix}/app/packages/cli/src/main\\.ts "\\$@"$`,
+        `^  ${SERVICE_PATHS.prefix}/node/bin/node .* ${SERVICE_PATHS.prefix}/app/packages/cli/src/main\\.ts "\\$@"$`,
         'm',
       ),
     );
+    expect(wrapper.replace(/^#.*$/gm, '')).not.toMatch(/\bHOME\b/);
+
+    const dir = mkdtempSync(join(tmpdir(), 'kf-linux-wrap-'));
+    try {
+      const stubScript = join(dir, 'main.mjs');
+      writeFileSync(stubScript, 'process.stdout.write(JSON.stringify(process.env));\n');
+      const testWrapper = join(dir, 'wrapper.sh');
+      writeFileSync(
+        testWrapper,
+        wrapper
+          .replace(`${SERVICE_PATHS.prefix}/node/bin/node`, process.execPath)
+          .replace(`${SERVICE_PATHS.prefix}/app/packages/cli/src/main.ts`, stubScript),
+        { mode: 0o755 },
+      );
+      const r = spawnSync('/bin/sh', [testWrapper, 'status'], {
+        env: {
+          PATH: '/tmp/attacker-bin:/usr/bin',
+          HOME: '/tmp/attacker-home',
+          NODE_OPTIONS: '--require=/tmp/evil.js',
+          KEYFLAP_GUARD_MODEL_URL: 'https://evil.example/guard',
+          SUDO_USER: 'alice',
+          SUDO_UID: '1000',
+          TERM: 'xterm-256color',
+        },
+        encoding: 'utf8',
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const got = JSON.parse(r.stdout) as Record<string, string>;
+      if (process.platform === 'darwin') delete got.__CF_USER_TEXT_ENCODING;
+      expect(got).toEqual({
+        KEYFLAP_MODE: 'service',
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        SUDO_UID: '1000',
+        SUDO_USER: 'alice',
+        TERM: 'xterm-256color',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

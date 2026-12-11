@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const LINUX = join(import.meta.dirname, '..', 'linux');
 const MACOS = join(import.meta.dirname, '..', 'macos');
+const BOOTSTRAP_TEMPLATE = join(import.meta.dirname, '..', 'bootstrap', 'install-keyflap.sh.in');
 const PINS = join(LINUX, 'runtime-pins.sh');
 const BROWSER = join(LINUX, 'browser.sh');
 const pins = readFileSync(PINS, 'utf8');
@@ -52,17 +53,25 @@ beforeEach(() => {
   fake('uname', 'case $1 in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 2 ;; esac');
   fake(
     'curl',
-    `out='' url=''
+    `out='' url='' proto='' proto_redir=''
 while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2 ;;
-    --proto) shift 2 ;;
+    --proto) proto=$2; shift 2 ;;
+    --proto-redir) proto_redir=$2; shift 2 ;;
     -fSL|-fsSL|--tlsv1.2) shift ;;
     -*) shift ;;
     *) url=$1; shift ;;
   esac
 done
 [ -n "$out" ] || exit 2
+[ "$proto" = '=https' ] && [ "$proto_redir" = '=https' ] || {
+  echo "missing --proto/--proto-redir =https: proto=$proto proto_redir=$proto_redir" >&2
+  exit 2
+}
+if [ -n "\${FAKE_CURL_LOG:-}" ]; then
+  printf '%s|%s\\n' "$url" "$out" >>"$FAKE_CURL_LOG.paths"
+fi
 if [ -n "\${FAKE_CURL_FAIL:-}" ]; then
   echo 'curl: (22) The requested URL returned error: 503' >&2
   exit 22
@@ -285,13 +294,48 @@ describe('browser.sh refreshes exactly the browser Playwright cannot', () => {
     expect(existsSync(marker())).toBe(false);
   });
 
-  it('removes its temp directory when the download fails', () => {
+  it('removes its temp directory inside $browsers when the download fails and leaves TMPDIR empty', () => {
     const r = run(`install_chrome_for_testing ${browsers} linux x64 full`, {
       FAKE_CURL_FAIL: '1',
     });
     expect(r.code).toBe(1);
-    const leftovers = readdirSync(join(root, 'tmp')).filter((n) => n.startsWith('keyflap-cft.'));
+    const leftovers = readdirSync(browsers).filter((n) => n.startsWith('.cft.'));
     expect(leftovers).toEqual([]);
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+  });
+
+  it('stages downloads inside $browsers/.cft.* rather than $TMPDIR and enforces --proto-redir =https', () => {
+    const r = run(`install_chrome_for_testing ${browsers} linux x64 full`);
+    expect(r.code, r.out).toBe(0);
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+    expect(readdirSync(browsers).filter((n) => n.startsWith('.cft.'))).toEqual([]);
+    const recorded = versions(`${log}.paths`);
+    expect(recorded).toHaveLength(1);
+    const [, outPath] = (recorded[0] as string).split('|');
+    expect(outPath).toMatch(
+      new RegExp(`^${browsers.replaceAll('/', '\\/')}/\\.cft\\.[^/]+/chrome-linux64\\.zip$`),
+    );
+  });
+
+  it('the installers unset TMPDIR at the top and enforce --proto-redir =https on curl', () => {
+    for (const file of [join(LINUX, 'install.sh'), join(MACOS, 'install.sh'), BOOTSTRAP_TEMPLATE]) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, file).toMatch(/^ *unset TMPDIR$/m);
+    }
+    for (const file of [
+      join(LINUX, 'install.sh'),
+      join(LINUX, 'build-bundle.sh'),
+      join(MACOS, 'install.sh'),
+      join(MACOS, 'install-simple.sh'),
+    ]) {
+      const text = readFileSync(file, 'utf8');
+      const curlLines = text.split('\n').filter((l) => /^\s*curl\s/.test(l));
+      expect(curlLines.length).toBeGreaterThan(0);
+      for (const line of curlLines) {
+        expect(line, file).toContain("--proto '=https'");
+        expect(line, file).toContain("--proto-redir '=https'");
+      }
+    }
   });
 
   it('the installers refresh a browser with an old marker instead of keeping the directory', () => {

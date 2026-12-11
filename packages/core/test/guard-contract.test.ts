@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -257,6 +258,90 @@ describe('guard model verification and installer', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('installGuardModel refuses symlinks and FIFOs in sourceDir via O_NOFOLLOW + fstatSync', async () => {
+    const src = tempDir();
+    const dest = join(tempDir(), 'guard');
+    const outside = join(tempDir(), 'outside.onnx');
+    writeFileSync(outside, Buffer.alloc(GUARD_MODEL_FILES[0].bytes, 0x41));
+    symlinkSync(outside, join(src, 'guard-int8.onnx'));
+
+    await expect(installGuardModel({ destDir: dest, sourceDir: src })).rejects.toThrow(
+      /regular non-symlink file/,
+    );
+    expect(existsSync(join(dest, 'guard-int8.onnx'))).toBe(false);
+
+    if (process.platform !== 'win32') {
+      const fifoSrc = tempDir();
+      const mk = spawnSync('mkfifo', [join(fifoSrc, 'guard-int8.onnx')], { encoding: 'utf8' });
+      if (mk.status === 0) {
+        await expect(installGuardModel({ destDir: dest, sourceDir: fifoSrc })).rejects.toThrow(
+          /regular non-symlink file/,
+        );
+        expect(existsSync(join(dest, 'guard-int8.onnx'))).toBe(false);
+      }
+    }
+  });
+
+  it('installGuardModel refuses HTTPS->HTTP redirects before following and allows HTTPS->HTTPS redirects', async () => {
+    const dest = join(tempDir(), 'guard');
+    const requested: string[] = [];
+    const downgradeFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requested.push(url);
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'http://127.0.0.1:9999/guard-int8.onnx' },
+      });
+    };
+
+    await expect(
+      installGuardModel({
+        destDir: dest,
+        baseUrl: 'https://example.com/releases/guard-model-v1',
+        fetchImpl: downgradeFetch,
+      }),
+    ).rejects.toThrow(/must stay on https:\/\//);
+    expect(requested).toEqual(['https://example.com/releases/guard-model-v1/guard-int8.onnx']);
+    expect(existsSync(join(dest, 'guard-int8.onnx'))).toBe(false);
+
+    const httpsRedirectUrls: string[] = [];
+    const httpsRedirectFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      httpsRedirectUrls.push(url);
+      if (url.startsWith('https://example.com/')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://cdn.example.com/assets/guard-int8.onnx' },
+        });
+      }
+      return new Response(Buffer.alloc(GUARD_MODEL_FILES[0].bytes, 0x42), { status: 200 });
+    };
+
+    await expect(
+      installGuardModel({
+        destDir: dest,
+        baseUrl: 'https://example.com/releases/guard-model-v1',
+        fetchImpl: httpsRedirectFetch,
+      }),
+    ).rejects.toThrow(/SHA-256 mismatch/);
+    expect(httpsRedirectUrls).toEqual([
+      'https://example.com/releases/guard-model-v1/guard-int8.onnx',
+      'https://cdn.example.com/assets/guard-int8.onnx',
+    ]);
+
+    const bypassedRedirectRes = new Response('tampered', { status: 200 });
+    Object.defineProperty(bypassedRedirectRes, 'url', {
+      value: 'http://downgrade.example/guard-int8.onnx',
+    });
+    await expect(
+      installGuardModel({
+        destDir: dest,
+        baseUrl: 'https://example.com/releases/guard-model-v1',
+        fetchImpl: async () => bypassedRedirectRes,
+      }),
+    ).rejects.toThrow(/must stay on https:\/\//);
   });
 
   const realModelDir = process.env.KEYFLAP_GUARD_MODEL_DIR ?? '';

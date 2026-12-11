@@ -95,7 +95,7 @@ guard_model_dir() {
     if [[ -f $cache/$f ]] && ! guard_file_problem "$cache" "$f" >/dev/null; then rm -f "$cache/$f"; fi
     if [[ ! -f $cache/$f ]]; then
       echo "downloading $f" >&2
-      curl -fsSL --proto '=https' --tlsv1.2 -o "$cache/$f.part" "$GUARD_MODEL_BASE_URL/$f" ||
+      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$cache/$f.part" "$GUARD_MODEL_BASE_URL/$f" ||
         { rm -f "$cache/$f.part"; die "could not download $GUARD_MODEL_BASE_URL/$f (offline? pass --guard-model-dir DIR)"; }
       mv "$cache/$f.part" "$cache/$f"
       if ! guard_file_problem "$cache" "$f" >/dev/null; then
@@ -209,7 +209,7 @@ node_tarball() { # node_tarball OS ARCH -> path of the verified tarball in the c
   if [[ ! -f $f ]]; then
     mkdir -p "$node_cache"
     echo "downloading $file" >&2
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$f.part" "https://nodejs.org/dist/v$NODE_VERSION/$file"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$f.part" "https://nodejs.org/dist/v$NODE_VERSION/$file"
     mv "$f.part" "$f"
   fi
   if ! echo "$(node_sha256 "$os" "$arch")  $f" | sha256sum -c --quiet - >/dev/null 2>&1; then
