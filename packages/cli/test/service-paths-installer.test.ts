@@ -119,7 +119,9 @@ describe('SERVICE_PATHS names exactly what packages/install/linux creates', () =
         encoding: 'utf8',
       });
       expect(r.status, r.stderr).toBe(0);
-      expect(JSON.parse(r.stdout)).toEqual({
+      const got = JSON.parse(r.stdout) as Record<string, string>;
+      if (process.platform === 'darwin') delete got.__CF_USER_TEXT_ENCODING;
+      expect(got).toEqual({
         KEYFLAP_MODE: 'service',
         PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
         SUDO_UID: '1000',
