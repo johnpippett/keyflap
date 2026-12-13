@@ -35,6 +35,7 @@
 # as root, or as the signer. The installer refuses to start otherwise.
 set -euo pipefail
 umask 022
+unset TMPDIR
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 die() {
@@ -571,10 +572,10 @@ else
     node_url=https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$arch.tar.xz
     if [[ $pg_view -eq 1 ]]; then
       progress_watch curl "$stage/node.progress"
-      curl -fSL --proto '=https' --tlsv1.2 -o "$stage/node.tar.xz" "$node_url" 2>"$stage/node.progress" ||
+      curl -fSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$stage/node.tar.xz" "$node_url" 2>"$stage/node.progress" ||
         { tr '\r' '\n' <"$stage/node.progress" | grep '^curl:' >&2; die "the Node download failed"; }
     else
-      curl -fsSL --proto '=https' --tlsv1.2 -o "$stage/node.tar.xz" "$node_url"
+      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$stage/node.tar.xz" "$node_url"
     fi
   fi
   progress_step 'Unpacking Node' ''

@@ -324,6 +324,12 @@ export async function serviceGuardEnable(
   const sys = opts.sys ?? realSystem();
   assertRoot(sys, 'enable');
   const targetDir = opts.modelDir ?? serviceGuardModelDir(opts.paths);
+  const dirProblem = sys.rootOnlyProblem(targetDir, 'directory');
+  if (dirProblem) {
+    throw new Error(
+      `guard model directory ${targetDir} must be owned by root and writable only by root (${dirProblem.detail})`,
+    );
+  }
   const check = verifyModelDir(targetDir);
   if (!check.ok) {
     throw new Error(

@@ -149,7 +149,7 @@ if [[ -f $here/$node_file ]]; then
   cp "$here/$node_file" "$stage/node.tar.xz"
 else
   step "downloading Node $NODE_VERSION (darwin-arm64)"
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$stage/node.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$node_file"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$stage/node.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$node_file"
 fi
 dequarantine "$stage/node.tar.xz"
 sum=$(shasum -a 256 "$stage/node.tar.xz" | cut -d' ' -f1)
