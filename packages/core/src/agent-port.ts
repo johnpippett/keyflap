@@ -13,6 +13,7 @@ import { errors, type Page, type Locator as PwLocator } from 'playwright';
 import type { AgentIdentity, Broker } from './broker.ts';
 import { detectStep, FillDriver } from './fill.ts';
 import type { IntentGuardEvaluator } from './guard.ts';
+import { sanitizeGuardText } from './guard-contract.ts';
 import { type HandoffManager, handoffWaitMs } from './handoff.ts';
 import {
   type OriginCheck,
@@ -663,7 +664,7 @@ export class AgentPort implements AgentBrowserPort {
   }
 
   private recordGuardStep(step: string, secrets: readonly string[]): void {
-    const clean = scrubString(step.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+    const clean = sanitizeGuardText(scrubString(step, secrets)).slice(0, MAX_GUARD_FIELD).trim();
     if (!clean) return;
     this.guardSteps.push(clean);
     if (this.guardSteps.length > MAX_GUARD_STEPS) {
@@ -675,12 +676,12 @@ export class AgentPort implements AgentBrowserPort {
     parsed: ParsedLocator,
     secrets: readonly string[],
   ): { role: string; name: string; href: string; method: string } {
-    const clean = (s: string) =>
-      scrubString(s.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+    const clean = (s: string, fallback = 'none') =>
+      sanitizeGuardText(scrubString(s, secrets)).slice(0, MAX_GUARD_FIELD).trim() || fallback;
     switch (parsed.kind) {
       case 'role':
         return {
-          role: parsed.role,
+          role: clean(parsed.role, 'element'),
           name: clean(parsed.name ?? parsed.role),
           href: 'none',
           method: 'none',
@@ -692,7 +693,7 @@ export class AgentPort implements AgentBrowserPort {
       case 'css':
         return { role: 'element', name: clean(parsed.css), href: 'none', method: 'none' };
       case 'ref':
-        return { role: 'element', name: parsed.ref, href: 'none', method: 'none' };
+        return { role: 'element', name: clean(parsed.ref), href: 'none', method: 'none' };
     }
   }
 
@@ -758,7 +759,7 @@ export class AgentPort implements AgentBrowserPort {
       .catch(() => null);
     if (!raw) return fallback;
     const clean = (s: string, def: string) => {
-      const c = scrubString(s.replace(/\s+/g, ' ').trim(), secrets).slice(0, MAX_GUARD_FIELD);
+      const c = sanitizeGuardText(scrubString(s, secrets)).slice(0, MAX_GUARD_FIELD).trim();
       return c || def;
     };
     return {
@@ -904,8 +905,11 @@ export class AgentPort implements AgentBrowserPort {
           {
             verb: 'open',
             role: 'url',
-            name: pathLabel.slice(0, MAX_GUARD_FIELD),
-            href: `${parsed.origin}${parsed.pathname}${parsed.search}`.slice(0, MAX_GUARD_FIELD),
+            name: sanitizeGuardText(pathLabel).slice(0, MAX_GUARD_FIELD).trim() || '/',
+            href:
+              sanitizeGuardText(`${parsed.origin}${parsed.pathname}${parsed.search}`)
+                .slice(0, MAX_GUARD_FIELD)
+                .trim() || parsed.origin,
             method: 'GET',
           },
         );
