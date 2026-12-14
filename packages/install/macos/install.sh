@@ -14,7 +14,7 @@
 #     re-run only missing attributes are added and a mismatch is an error (TCC forbids
 #     re-setting them);
 #   - root-owned code and runtime in /opt/keyflap: the bundle copied with fresh root-owned
-#     inodes, a pinned Node 26 (checksum-verified), Playwright's Chromium 1255 (the full
+#     inodes, a pinned Node 26 (checksum-verified), Playwright's Chromium 1259 (the full
 #     browser; it runs headless with its own sandbox on), the intent guard model in
 #     /opt/keyflap/guard (the release's bundle/guard, SHA-256-verified against runtime-pins.sh
 #     here and by every load; off until `sudo keyflap guard enable`), and keyflap-launch, the small program
@@ -295,7 +295,7 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             password-source add proton-pass|1password)
   --ephemeral-browser       don't save the agents' browser sessions across restarts
   --default-deny            deny every site unless allowlisted with `keyflap policy set`
-  --node-tarball FILE       use this node-v26.14.0-darwin-arm64.tar.xz (still checksum-verified;
+  --node-tarball FILE       use this node-v26.15.0-darwin-arm64.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
   --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)
   --browsers-dir DIR        copy the browser layout from DIR instead of downloading

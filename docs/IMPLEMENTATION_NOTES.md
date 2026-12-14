@@ -30,6 +30,30 @@ from or tightens the design. Keep this current.
   the default in root-owned config rather than SQLite matches `highRisk`, `browser.persist`, and
   `intentGuard`.
 
+## Node.js 26.15.0, Playwright 1.66.0, and Chrome for Testing 160.0.8195.19 (2026-12-13)
+
+This update raises the Node.js security floor, updates the bundled Node.js runtime, and moves
+Playwright and Chrome for Testing to Chromium revision `1259`:
+
+- Node.js moves from `26.14.0` to `26.15.0` across `.node-version`, CI workflows,
+  `packages/install/linux/runtime-pins.sh` (official `.tar.xz` SHA-256 pins for Linux x64,
+  Linux arm64, and macOS arm64), and `demo/Containerfile` (official `.tar.gz` SHA-256 pins).
+- The minimum Node.js floor in `package.json` (`engines.node`), `packages/cli/src/doctor.ts`
+  (`MIN_NODE`), and `.claude/skills/verify-aab/scripts/launch.sh` rises from `26.13.1` to
+  `26.15.0` for the 2026-12-07 Node.js security release (including `CVE-2026-143941`,
+  `CVE-2026-143942`, `CVE-2026-143943`, `CVE-2026-143948`, and OpenSSL `3.5.10`).
+- Playwright moves from `1.65.1` (Chromium revision `1255`) to `1.66.0` (revision `1259`) across
+  workspace packages, `packages/install/linux/runtime-pins.sh`, `demo/Containerfile` (multi-arch
+  OCI index digest `sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe`),
+  and the install and isolation tests.
+- `CHROME_FOR_TESTING_VERSION` moves from `159.0.8154.33` to `160.0.8195.19` with verified
+  SHA-256 checksums for all eight full and headless-shell archives.
+- `packages/shim/src/native-webauthn-block.ts` is re-verified against Playwright `1.66.0` and
+  Chromium `1259` through the full e2e suite.
+
+Run `pnpm check:static`, `pnpm audit`, `pnpm test:unit`, `pnpm test:e2e`, and
+`pnpm test:isolation` under Node `26.15.0` to verify this change.
+
 ## Browser egress, HTTPS origin, form downgrade, and iOS parity hardening (2026-12-10)
 
 - **Managed browser SSRF and egress policy (`packages/shim/src/egress.ts`, `packages/shim/src/browser.ts`, `packages/shim/src/native-webauthn-block.ts`, `packages/core/src/agent-port.ts`, `packages/core/src/daemon.ts`).** `AgentPort.open()` and `launchManagedBrowser()` now enforce one shared `EgressPolicy`: loopback IPs (`127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, embedded IPv4 forms), link-local (`169.254.0.0/16`, `fe80::/10`), multicast/reserved ranges, Keyflap's own MCP/approver ports and approver origin, and DNS resolutions to those ranges are blocked. Redirects (including multi-hop 3xx chains) are intercepted at the CDP `Fetch.requestPaused` (`redirectedRequestId`) layer because Playwright `context.route` does not re-fire on HTTP redirects. `localhost` / `*.localhost` is blocked by default in `launchManagedBrowser()`, `startDaemon()`, and `runCoreService()`, and enabled only via explicit `allowLocalhost` (set in dev mode `runDaemon()` and test harnesses); `blockPrivateNetworks` optionally blocks RFC1918, CGNAT (`100.64.0.0/10`), and IPv6 ULA (`fc00::/7`).

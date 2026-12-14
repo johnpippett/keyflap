@@ -178,7 +178,7 @@ demo/run.sh
 
 ### Work on Keyflap
 
-Contributors run from source in dev mode. You need pnpm 10 and Node.js 26.13.1 or newer (see
+Contributors run from source in dev mode. You need pnpm 10 and Node.js 26.15.0 or newer (see
 [requirements](docs/GETTING_STARTED.md#requirements)):
 
 ```sh
