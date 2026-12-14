@@ -3,28 +3,28 @@
 # the installers check the same values. Plain variables, not an associative array: macOS
 # ships bash 3.2, which has none.
 # Bump NODE_* together (sha256 from https://nodejs.org/dist/vX/SHASUMS256.txt), and
-# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.1 / 1255);
+# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.66.0 / 1259);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
 # The GUARD_* pins below must equal GUARD_MODEL_FILES and GUARD_MODEL_BASE_URL in
 # packages/core/src/guard-contract.ts; `pnpm check:pins` checks that.
 # shellcheck shell=bash disable=SC2034
-NODE_VERSION=26.14.0
-NODE_SHA256_linux_x64=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
-NODE_SHA256_linux_arm64=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b
-NODE_SHA256_darwin_arm64=57b68150e469154b550b3c7cc37311c53daeeb8517641d601e40c53e4c8ce26a
-CHROMIUM_REVISION=1255
-# The Chrome for Testing build put inside Playwright's revision directories: 159.0.8154.33
-# updates the 159.0.8154 branch ahead of Playwright 1.65.1's bundled 159.0.8154.6. Independent
-# of CHROMIUM_REVISION, and it is the security patch level to bump.
-CHROME_FOR_TESTING_VERSION=159.0.8154.33
-CFT_SHA256_linux64_full=892ea184f6738de789b1e3fc18f66ac8d7a1f55b473f688cb27fe0b1b55f409e
-CFT_SHA256_linux64_shell=50664258def7bad1793d527b30c900540b668462686e3cc5862e65036652a190
-CFT_SHA256_linux_arm64_full=84e7ec54c9e3d7d03435fda89a2e71cef7e5117b2abd5e2fafa8d7f3521963b7
-CFT_SHA256_linux_arm64_shell=6f08e46a33caa8940b6ac77c082d187b6e4cbf099997eea28dbed75dd1050432
-CFT_SHA256_mac_arm64_full=00b33fd0c8dc9b5ef33301763df177a566424cce328be303c1736581c4a09ffe
-CFT_SHA256_mac_arm64_shell=f3e5fa5eb5c4803024fd3e198175cddd6cbd40dfd9e2aef75c2d3bf924010457
-CFT_SHA256_mac_x64_full=e8f2f419e9dbff7599def39acedffd5ef6897891c834f874c28fe436344f43f3
-CFT_SHA256_mac_x64_shell=d251b6d9e535c6cf5413ec948e1ef55156f4473956f9f452ff4cad3ba1474c97
+NODE_VERSION=26.15.0
+NODE_SHA256_linux_x64=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
+NODE_SHA256_linux_arm64=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af
+NODE_SHA256_darwin_arm64=301ba5407ac685098145d542eebcba79937595064d4b65a57a94321821c2cf1f
+CHROMIUM_REVISION=1259
+# The Chrome for Testing build put inside Playwright's revision directories: 160.0.8195.19
+# matches Playwright 1.66.0's bundled milestone 160 build. Independent of CHROMIUM_REVISION,
+# and it is the security patch level to bump.
+CHROME_FOR_TESTING_VERSION=160.0.8195.19
+CFT_SHA256_linux64_full=ba295919382ff9695960754ef033405f1143183b7e2801aeafa73371850e7e88
+CFT_SHA256_linux64_shell=0809928b7d89fff5fbb0f135afd93b950be8d4260631eda83f9ab7bda23e5e2b
+CFT_SHA256_linux_arm64_full=ec3473850f295bdb38f8452a9e98d2e0ec270f2344791545d8e3ad9228248b30
+CFT_SHA256_linux_arm64_shell=ed459b696ed0f854e19facbd7f231b2282f1d707fe0c48d153e8ba4e872c846b
+CFT_SHA256_mac_arm64_full=37691c711e0ed456563003c0cb073508ad9785b5f79b2485c0a83c0df98e0a0b
+CFT_SHA256_mac_arm64_shell=b3d3f679305164de15141ae6d47ee77684aeaf27df18385e0e511601e38ca3da
+CFT_SHA256_mac_x64_full=fe349285c12648019c698b4efb2241caee1cf2d4997704eb14bbcb6b56836310
+CFT_SHA256_mac_x64_shell=629f2a6151218b408261348f195c113d604ef6483b8f0d687b725c8f998b14fb
 
 # node_sha256 OS ARCH: the pinned SHA-256 of node-vNODE_VERSION-OS-ARCH.tar.xz, or nothing.
 node_sha256() {

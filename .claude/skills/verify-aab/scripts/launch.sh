@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 [[ -x $NODE_BIN ]] || die "node not found on PATH"
 # Patched release per Node line (packages/cli/src/doctor.ts MIN_NODE, ML-DSA-65 support).
-"$NODE_BIN" -e 'const v=process.versions.node.split(".").map(Number); process.exit(v[0]>26||(v[0]===26&&(v[1]>13||(v[1]===13&&v[2]>=1)))?0:1)' || die "need node >= 26.13.1"
+"$NODE_BIN" -e 'const v=process.versions.node.split(".").map(Number); process.exit(v[0]>26||(v[0]===26&&(v[1]>15||(v[1]===15&&v[2]>=0)))?0:1)' || die "need node >= 26.15.0"
 [[ -d $REPO/node_modules ]] || die "run pnpm install first (the user's call; this skill never installs)"
 [[ -d $PW_BROWSERS ]] || die "Playwright browsers not found at $PW_BROWSERS"
 [[ ! -f $POINTER ]] || die "a run is already recorded in $POINTER. Run scripts/cleanup.sh first."

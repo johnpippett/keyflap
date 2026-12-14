@@ -15,7 +15,7 @@ install on either system is the one command in [setup.md](setup.md#the-one-comma
 
 | | Who (Linux, macOS) | Linux | macOS |
 |---|---|---|---|
-| Code and runtime (Node 26.14.0, Chromium 1255) | root, read-only to everyone | `/opt/keyflap` | `/opt/keyflap` |
+| Code and runtime (Node 26.15.0, Chromium 1259) | root, read-only to everyone | `/opt/keyflap` | `/opt/keyflap` |
 | `keyflap` command | root | `/usr/local/bin/keyflap` | `/usr/local/bin/keyflap` |
 | Core: MCP, intents, audit, managed Chromium, phone approver API | `keyflap-core`, `_keyflap-core` | `/var/lib/keyflap/core` (0700) | `/Library/Keyflap/data/core` (0700) |
 | Approver front: serves the phone's approver page, forwards its API to the core | `keyflap-web`, `_keyflap-web` | no state | `/Library/Keyflap/data/approver` (0700; home and tmp only) |
@@ -78,7 +78,7 @@ You need Linux on x86_64 or aarch64 with systemd ≥ 250 (`systemd-creds`) and `
 bundled Node.js needs `libatomic.so.1`: install `libatomic1` on Debian or Ubuntu, or `libatomic`
 on Fedora and Arch. You also need Xvfb unless you install with `--headless`.
 The installer checks these prerequisites before it changes the system. It downloads Chromium
-1255 for your architecture. The release tarball already contains Node.js 26.14.0 and the
+1259 for your architecture. The release tarball already contains Node.js 26.15.0 and the
 optional intent guard model.
 
 Set up the phone approver origin first (example: Tailscale; see
@@ -149,7 +149,7 @@ What's in a release tarball (`keyflap-<version>-linux-<arch>/`):
 | `runtime-pins.sh` | pinned Node version and SHA-256s, Chromium revision |
 | `units/`, `sysusers.conf`, `tmpfiles.conf`, `keyflap-wrapper.sh` | systemd units and configs, the `keyflap` command |
 | `bundle/app/` | the broker's code: sources, docs and production `node_modules` (no install scripts run) |
-| `node-v26.14.0-linux-<arch>.tar.xz` | the official Node tarball, checked against the pinned SHA-256 at build and at install |
+| `node-v26.15.0-linux-<arch>.tar.xz` | the official Node tarball, checked against the pinned SHA-256 at build and at install |
 | `RELEASE` | version, OS, architecture, commit, Node version, Chromium revision |
 
 ### On a Mac
@@ -157,7 +157,7 @@ What's in a release tarball (`keyflap-<version>-linux-<arch>/`):
 You need a Mac with Apple silicon and macOS 14 or later, and an admin account. The installer
 checks the processor, the macOS version, its tools and every input first, and changes nothing
 if something is wrong. It uses only macOS's own tools (bash 3.2, BSD `tar`, `dscl`, `launchctl`);
-it needs no Homebrew and no Xcode Command Line Tools. It downloads Playwright's Chromium 1255
+it needs no Homebrew and no Xcode Command Line Tools. It downloads Playwright's Chromium 1259
 (the full browser, not the headless shell). There is no Xvfb on a Mac: the browser runs
 headless, and human checks go to the live view on your phone.
 
@@ -188,7 +188,7 @@ The macOS release (`keyflap-<version>-darwin-arm64/`) holds the same `install.sh
 `uninstall.sh`, `runtime-pins.sh`, `bundle/` and `RELEASE`, with `launchd/` (the three
 LaunchDaemon plist templates), `keyflap-launch` (the launchd socket handover program,
 `packages/install/macos/launcher/`) and `keyflap-wrapper.sh` in place of the systemd files, and
-`node-v26.14.0-darwin-arm64.tar.xz`. Design and every measurement: IMPLEMENTATION_NOTES "Service
+`node-v26.15.0-darwin-arm64.tar.xz`. Design and every measurement: IMPLEMENTATION_NOTES "Service
 mode on macOS (S5): the installer".
 
 ### Upgrading
@@ -235,8 +235,8 @@ sudo cp -r /tmp/keyflap-bundle /opt/keyflap-release/bundle
 # 3. Phone approver origin (example: Tailscale)
 tailscale serve --bg --https=8766 http://127.0.0.1:8766
 
-# 4. As root: users, /opt/keyflap (downloads Node 26.14.0, checksum-pinned, and Playwright's
-#    Chromium 1255), credentials, units; starts the services
+# 4. As root: users, /opt/keyflap (downloads Node 26.15.0, checksum-pinned, and Playwright's
+#    Chromium 1259), credentials, units; starts the services
 sudo /opt/keyflap-release/installer/install.sh --bundle /opt/keyflap-release/bundle \
   --approver-origin https://broker.tail1234.ts.net:8766
 

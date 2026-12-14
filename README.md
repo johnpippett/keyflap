@@ -139,7 +139,7 @@ demo/run.sh
 The demo works only with its test website. For the steps, read [demo/README.md](demo/README.md).
 
 **Work on Keyflap.** Contributors run it from a clone, in dev mode. You need pnpm 10 and
-Node.js 26.13.1 or newer (see [requirements](docs/GETTING_STARTED.md#requirements)):
+Node.js 26.15.0 or newer (see [requirements](docs/GETTING_STARTED.md#requirements)):
 
 ```sh
 git clone https://github.com/johnpippett/keyflap && cd keyflap
