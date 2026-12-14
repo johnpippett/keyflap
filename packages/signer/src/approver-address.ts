@@ -28,8 +28,7 @@ export const DEFAULT_POLL_MS: Readonly<Required<PollMs>> = {
 };
 
 export type ServeReader =
-  | { via: 'cli'; bin: string; env?: Record<string, string> }
-  | { via: 'localapi'; dir: string };
+  { via: 'cli'; bin: string; env?: Record<string, string> } | { via: 'localapi'; dir: string };
 
 export interface ApproverAddress {
   origin: string;

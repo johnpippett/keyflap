@@ -9,11 +9,7 @@ export const AAGUID_NONE = new Uint8Array(16);
 export const COSE_ALG_ES256 = -7;
 
 export type CborValue =
-  | number
-  | string
-  | Uint8Array
-  | CborValue[]
-  | Map<number | string, CborValue>;
+  number | string | Uint8Array | CborValue[] | Map<number | string, CborValue>;
 
 function head(major: number, n: number): Uint8Array {
   if (n < 24) return Uint8Array.of((major << 5) | n);

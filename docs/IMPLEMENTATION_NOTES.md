@@ -3,6 +3,30 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Weekly dependency updates (2026-12-13)
+
+This update changes `@simplewebauthn/server`, `pnpm`, and transitive overrides in `pnpm-workspace.yaml`:
+
+- `@simplewebauthn/server` changes from `14.1.0` to `14.2.0` in `packages/approver/package.json`,
+  `packages/shim/package.json`, and `packages/test-rp/package.json`. This release adds `crossOrigin`
+  and `topOrigin` checks to `verifyRegistrationResponse()`, verifies Basic Constraints and Key Usage
+  on certificate chains, checks packed self-attestation algorithm match, rejects negative counters,
+  and rejects malformed CBOR `attestationObject` values.
+- `packageManager` changes from `pnpm@10.34.9` to `pnpm@10.34.10` in `package.json`. This release
+  updates `cross-spawn` to `7.1.2` (`GHSA-ghv9-86vm-4v8m`), limits YAML merge work in lockfiles,
+  stops environment-variable expansion in `userAgent`, and strips terminal control characters from
+  CLI metadata output.
+- `pnpm-workspace.yaml` adds `hono@<4.13.26: 4.13.26` (`GHSA-fchq-xxfc-3c5m`), adds
+  `cross-spawn@<7.1.2: 7.1.2` (`GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`, `GHSA-w3gc-668g-rf8f`),
+  and raises `qs` from `6.16.1` to `6.17.2`.
+- `tldts` (`7.6.4`) and `packages/signer/src/psl/public_suffix_list.dat` (`2026-11-29_08-21-45_UTC`)
+  stay pinned together because the live Public Suffix List (`2026-12-12_19-33-27_UTC`) includes
+  `ee.cd`, which `tldts` `7.6.8` does not contain yet.
+
+Run `pnpm check:static`, `pnpm audit`, `pnpm test:unit`, and `pnpm test:e2e` under Node `26.14.0`
+to verify this change. Revert the commit to restore the previous lockfile and package versions
+without data migration.
+
 ## Opt-in dual-head ONNX intent guard (2026-12-07)
 
 - **Toggle and default (`packages/core/src/daemon.ts`, `packages/cli/src/service/config.ts`, `packages/cli/src/guard.ts`).** The dual-head Ettin-17M QUInt8 ONNX intent guard (`KEYF-33`) is wired behind an opt-in `intentGuard` setting (`off | audit | enforce`) on `DaemonOptions`, `CoreServiceConfig` (`core.json`), and `<dataDir>/guard.json` (plus `--intent-guard` on `keyflap daemon`). Default is `off`: no ONNX or tokenizer module is imported, no model files are read, and no browser action or latency changes.
