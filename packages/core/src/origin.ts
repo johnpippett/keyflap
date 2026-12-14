@@ -4,8 +4,7 @@ import type { Page } from 'playwright';
 import { getDomain } from 'tldts';
 
 export type OriginCheck =
-  | { ok: true; origin: string; host: string }
-  | { ok: false; reason: string };
+  { ok: true; origin: string; host: string } | { ok: false; reason: string };
 
 export function isLocalhost(host: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost');

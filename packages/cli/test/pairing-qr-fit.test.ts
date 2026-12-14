@@ -94,8 +94,7 @@ const INKS: Record<number, { dark: string; light: string; sgr: RegExp }> = {
 };
 
 type Seen =
-  | { kind: 'code'; drawing: 'cells' | 'half-blocks'; modules: boolean[][] }
-  | { kind: 'no code' };
+  { kind: 'code'; drawing: 'cells' | 'half-blocks'; modules: boolean[][] } | { kind: 'no code' };
 
 function read(lines: string[], st: TermStyle, cols: number): Seen {
   const ink = INKS[st.level] as { dark: string; light: string; sgr: RegExp };

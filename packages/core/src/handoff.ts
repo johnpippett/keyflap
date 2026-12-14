@@ -22,13 +22,7 @@ import {
 } from './origin.ts';
 
 export type HandoffEnd =
-  | 'done'
-  | 'cancelled'
-  | 'expired'
-  | 'left_site'
-  | 'page_closed'
-  | 'revoked'
-  | 'closed';
+  'done' | 'cancelled' | 'expired' | 'left_site' | 'page_closed' | 'revoked' | 'closed';
 
 export type HandoffResult =
   | { status: 'done' | 'cancelled' | 'expired' | 'pending' | 'denied' }
