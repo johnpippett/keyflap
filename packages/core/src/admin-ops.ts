@@ -45,8 +45,13 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
     const agents = daemon.registry.list().filter((a) => a.revokedAt === null).length;
     const passwords = new CredentialRepo(daemon.db).allPasswords().length;
     let signer = 'ok';
+    let paused = false;
+    let pausedAt: number | null = null;
     try {
       await daemon.signer.client.ping();
+      const ps = await daemon.signer.client.pauseStatus();
+      paused = ps.paused;
+      pausedAt = ps.pausedAt;
     } catch {
       signer = 'unreachable';
     }
@@ -58,6 +63,8 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
       passwords,
       passwordSource: info.passwordSource,
       signer,
+      paused,
+      pausedAt,
     };
   });
 
@@ -168,6 +175,52 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
         for (const id of ids) await daemon.sessions.refilter(id);
       }
       return { site, removed };
+    }),
+  );
+
+  ops.register('broker.pause', (p) =>
+    asAdmin(async () => {
+      const approvalsCancelled = daemon.broker.cancelPendingApprovals('broker_paused');
+      const handoffsEnded = daemon.handoffs.cancelAll();
+      const grantsCleared = daemon.broker.grants.clear();
+      const agents = daemon.registry
+        .list()
+        .filter((a) => a.revokedAt === null)
+        .map((a) => a.id);
+      let cookies = 0;
+      let pages = 0;
+      for (const id of agents) {
+        const r = await daemon.sessions.clearAgent(id, 'admin');
+        cookies += r.cookies;
+        pages += r.pages;
+      }
+      const pausedAt = typeof p.pausedAt === 'number' ? p.pausedAt : null;
+      audit('broker.paused', {
+        via: 'admin',
+        agents: agents.length,
+        cookies,
+        pages,
+        grantsCleared,
+        approvalsCancelled,
+        handoffsEnded,
+        ...(pausedAt !== null ? { pausedAt } : {}),
+      });
+      return {
+        agents: agents.length,
+        cookies,
+        pages,
+        grantsCleared,
+        approvalsCancelled,
+        handoffsEnded,
+      };
+    }),
+  );
+
+  ops.register('broker.resume', (p) =>
+    asAdmin(() => {
+      const wasPaused = p.wasPaused === true;
+      audit('broker.resumed', { via: 'admin', wasPaused });
+      return { resumed: true, wasPaused };
     }),
   );
 }

@@ -12,6 +12,7 @@ import {
   planImport,
   runImport,
 } from '../password-import.ts';
+import { formatPauseOutcome, formatResumeOutcome, type PauseOutcome } from '../pause.ts';
 import { type FileOwner, realSystem, type System } from '../setup/system.ts';
 import { addressRefusalText, clearApproverAddress, serviceAddressWords } from './address.ts';
 import { requireServiceManager, type ServiceManager } from './manager.ts';
@@ -57,6 +58,8 @@ interface CoreStatus {
   passwords: number;
   passwordSource: string | null;
   signer: string;
+  paused?: boolean;
+  pausedAt?: number | null;
 }
 
 function mcpPortOf(status: CoreStatus): number {
@@ -107,24 +110,32 @@ export async function runServiceCommand(
         phoneLatched: boolean;
         sources: string[];
         address: AddressState;
+        paused?: boolean;
+        pausedAt?: number | null;
       }>(paths.signerAdminSocket, 'status');
       const address = serviceAddressWords(signer.address ?? { kind: 'unwatched' }, {
         sys,
         m,
         paths,
       });
+      const paused = signer.paused === true || core.paused === true;
+      const pausedAt = signer.pausedAt ?? core.pausedAt ?? null;
       const report = await call<{ text: string }>(paths.adminSocket, 'status.report', {
         json: cmd.json,
+        paused,
+        pausedAt,
       });
       if (cmd.json) {
+        const parsed = JSON.parse(report.text) as Record<string, unknown>;
         out(
-          `${JSON.stringify({ service: { core, signer }, ...JSON.parse(report.text) }, null, 2)}\n`,
+          `${JSON.stringify({ service: { core, signer }, ...parsed, paused, pausedAt }, null, 2)}\n`,
         );
         return;
       }
       out(
         [
           `Mode:        service (${m.unit('core')}, ${m.unit('signer')} under ${m.kind})`,
+          `State:       ${paused ? `Paused${pausedAt !== null ? ` (since ${new Date(pausedAt).toISOString()})` : ''}` : 'Running'}`,
           `MCP:         ${core.mcpUrl}`,
           `Intents:     ${core.intentSocket}`,
           `Signer:      ${core.signer}`,
@@ -135,6 +146,80 @@ export async function runServiceCommand(
         ].join('\n'),
       );
       out(report.text);
+      return;
+    }
+    case 'pause': {
+      const signerRes = await call<{
+        paused: true;
+        pausedAt: number;
+        alreadyPaused: boolean;
+        grantsCleared: number;
+      }>(paths.signerAdminSocket, 'broker.pause');
+      let outcome: PauseOutcome;
+      try {
+        const coreRes = await adminCall<{
+          agents: number;
+          cookies: number;
+          pages: number;
+          grantsCleared: number;
+          approvalsCancelled: number;
+          handoffsEnded: number;
+        }>(paths.adminSocket, 'broker.pause', { pausedAt: signerRes.pausedAt });
+        outcome = {
+          paused: true,
+          pausedAt: signerRes.pausedAt,
+          alreadyPaused: signerRes.alreadyPaused,
+          grantsCleared: Math.max(signerRes.grantsCleared, coreRes.grantsCleared),
+          approvalsCancelled: coreRes.approvalsCancelled,
+          handoffsEnded: coreRes.handoffsEnded,
+          agents: coreRes.agents,
+          cookies: coreRes.cookies,
+          pages: coreRes.pages,
+        };
+      } catch (err) {
+        if (err instanceof AdminCallError && err.code === 'unreachable') {
+          outcome = {
+            paused: true,
+            pausedAt: signerRes.pausedAt,
+            alreadyPaused: signerRes.alreadyPaused,
+            grantsCleared: signerRes.grantsCleared,
+            approvalsCancelled: 0,
+            handoffsEnded: 0,
+            agents: 0,
+            cookies: 0,
+            pages: 0,
+            offline: true,
+          };
+        } else {
+          explain(err, paths.adminSocket, m);
+        }
+      }
+      out(formatPauseOutcome(outcome, cmd.json, 'sudo keyflap resume'));
+      return;
+    }
+    case 'resume': {
+      const signerRes = await call<{ paused: false; wasPaused: boolean }>(
+        paths.signerAdminSocket,
+        'broker.resume',
+      );
+      let offline = false;
+      try {
+        await adminCall<{ resumed: boolean }>(paths.adminSocket, 'broker.resume', {
+          wasPaused: signerRes.wasPaused,
+        });
+      } catch (err) {
+        if (err instanceof AdminCallError && err.code === 'unreachable') {
+          offline = true;
+        } else {
+          explain(err, paths.adminSocket, m);
+        }
+      }
+      out(
+        formatResumeOutcome(
+          { paused: false, wasPaused: signerRes.wasPaused, ...(offline ? { offline: true } : {}) },
+          cmd.json,
+        ),
+      );
       return;
     }
     case 'password-source-add': {

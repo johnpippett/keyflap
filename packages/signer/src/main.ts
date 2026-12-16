@@ -16,6 +16,7 @@ interface SignerConfig {
   trustedApproverKeys: TrustedApproverKeys;
   highRiskDomains?: string[];
   approverAdmin?: boolean;
+  pauseAdmin?: boolean;
   sources?: SignerSourcesConfig;
   approverAddress?: unknown;
 }
@@ -45,6 +46,7 @@ async function spawnedMain(): Promise<void> {
     trustedApproverKeys: cfg.trustedApproverKeys,
     highRiskDomains: cfg.highRiskDomains ?? [],
     approverAdmin: cfg.approverAdmin === true,
+    pauseAdmin: cfg.pauseAdmin === true,
     sources: buildSources(cfg.sources, { mode: 'same-user' }),
     ...(cfg.approverAddress !== undefined
       ? {

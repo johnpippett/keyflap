@@ -273,7 +273,22 @@ async function runAdmin(args: string[]): Promise<void> {
         const { status } = await import('./status.ts');
         const { styleFor } = await import('@aab/approver');
         const { hasKeyFile } = await import('./key-file.ts');
-        status({ ...cmd, simple: hasKeyFile(cmd.dataDir), style: styleFor(process.stdout) }, out);
+        const { queryDevPauseStatus } = await import('./pause.ts');
+        const pause = await queryDevPauseStatus(cmd.dataDir);
+        status(
+          { ...cmd, simple: hasKeyFile(cmd.dataDir), style: styleFor(process.stdout), pause },
+          out,
+        );
+        return;
+      }
+      case 'pause': {
+        const { brokerPause } = await import('./pause.ts');
+        await brokerPause(cmd, out);
+        return;
+      }
+      case 'resume': {
+        const { brokerResume } = await import('./pause.ts');
+        await brokerResume(cmd, out);
         return;
       }
       case 'audit-verify': {

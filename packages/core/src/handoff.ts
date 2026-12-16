@@ -60,6 +60,7 @@ export interface HandoffManagerOptions {
   intents: { latestLive(agentId: string): Intent | undefined | null };
   policy: { resolve(agentId: string, o: { origin: string; host: string }): { mode: string } };
   approvalPending(agentId: string): boolean;
+  isPaused?: () => Promise<boolean>;
   audit(event: string, fields: Record<string, unknown>): void;
   // biome-ignore lint/suspicious/noExplicitAny: the offer is opaque to the manager
   signIn?: HandoffSignInHooks<any>;
@@ -324,6 +325,15 @@ export class HandoffManager {
     if (this.closed || !this.surface) {
       return this.deny(agentId, null, 'not_available', unsupported('not_available'));
     }
+    if (this.opts.isPaused) {
+      let paused = true;
+      try {
+        paused = (await this.opts.isPaused()) !== false;
+      } catch {
+        paused = true;
+      }
+      if (paused) return this.deny(agentId, null, 'broker_paused', denied);
+    }
     const page = session.currentPage();
     const o = page ? this.originOf(page) : null;
     if (!page || !o?.ok) {
@@ -587,6 +597,12 @@ export class HandoffManager {
   endAgent(agentId: string, outcome: 'revoked' | 'closed'): void {
     const h = this.byAgent(agentId);
     if (h) this.end(h, outcome);
+  }
+
+  cancelAll(): number {
+    const open = [...this.open.values()];
+    for (const h of open) this.end(h, 'cancelled');
+    return open.length;
   }
 
   close(): void {

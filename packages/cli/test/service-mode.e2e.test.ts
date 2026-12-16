@@ -556,6 +556,61 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
     ).rejects.toThrow(/system service/);
   });
 
+  it('service-mode pause and resume latch the signer root-only, clear core state, and show Paused in status', async () => {
+    await expect(service.daemon.signer.client.pause()).rejects.toThrow(/admin_required/);
+    await expect(service.daemon.signer.client.resume()).rejects.toThrow(/admin_required/);
+
+    let pauseOut = '';
+    await runServiceCommand(
+      { kind: 'pause', dataDir: paths.coreData, json: false },
+      (t) => {
+        pauseOut += t;
+      },
+      paths,
+    );
+    expect(pauseOut).toContain('Keyflap paused');
+    expect(pauseOut).toContain('sudo keyflap resume');
+    expect(await service.daemon.signer.client.pauseStatus()).toMatchObject({ paused: true });
+
+    let statusText = '';
+    await runServiceCommand(
+      { kind: 'status', dataDir: paths.coreData, json: false },
+      (t) => {
+        statusText += t;
+      },
+      paths,
+    );
+    expect(statusText).toContain('State:       Paused');
+
+    let statusJson = '';
+    await runServiceCommand(
+      { kind: 'status', dataDir: paths.coreData, json: true },
+      (t) => {
+        statusJson += t;
+      },
+      paths,
+    );
+    expect(JSON.parse(statusJson)).toMatchObject({ paused: true });
+
+    let resumeOut = '';
+    await runServiceCommand(
+      { kind: 'resume', dataDir: paths.coreData, json: false },
+      (t) => {
+        resumeOut += t;
+      },
+      paths,
+    );
+    expect(resumeOut).toContain('Keyflap resumed');
+    expect(await service.daemon.signer.client.pauseStatus()).toEqual({
+      paused: false,
+      pausedAt: null,
+    });
+    expect(service.daemon.broker.audit.verify()).toBeNull();
+    const events = service.daemon.broker.audit.all().map((r) => r.event_type);
+    expect(events).toContain('broker.paused');
+    expect(events).toContain('broker.resumed');
+  });
+
   it('a lost signer connection stops the core (systemd restarts it)', async () => {
     signer.kill('SIGKILL');
     await vi.waitFor(() => expect(signerLost).toHaveBeenCalledTimes(1), { timeout: 15_000 });

@@ -97,6 +97,7 @@ export interface SignerHandlerOptions {
   trustedApproverKeys: TrustedApproverKeys;
   highRiskDomains?: readonly string[];
   approverAdmin?: boolean;
+  pauseAdmin?: boolean;
   sources?: readonly CredentialSource[];
   approverAddress?: { address: ApproverAddress; trust: ToolTrust };
   now?: () => number;
@@ -108,6 +109,7 @@ export class SignerHandler {
   private readonly trusted: TrustedApproverKeys;
   private readonly highRisk: readonly string[];
   private readonly approverAdmin: boolean;
+  private readonly pauseAdmin: boolean;
   private readonly sources: ReadonlyMap<string, CredentialSource>;
   private readonly address: ApproverAddressWatch | null;
   private readonly startedAt: number;
@@ -126,6 +128,7 @@ export class SignerHandler {
     this.store = opts.store;
     this.trusted = opts.trustedApproverKeys;
     this.approverAdmin = opts.approverAdmin === true;
+    this.pauseAdmin = opts.pauseAdmin === true;
     this.sources = new Map((opts.sources ?? []).map((src) => [src.kind, src]));
     this.highRisk = (opts.highRiskDomains ?? []).map((d) => {
       const n = normalizeRiskDomain(d);
@@ -174,6 +177,36 @@ export class SignerHandler {
     const s = this.addressState();
     if (s.kind === 'latched') throw new SignerError('approver_address_latched');
     if (s.kind === 'paused') throw new SignerError('approver_address_unverified');
+  }
+
+  private requireNotPaused(): void {
+    if (this.store.paused !== undefined) throw new SignerError('broker_paused');
+  }
+
+  pauseState(): { paused: boolean; pausedAt: number | null } {
+    const p = this.store.paused;
+    return p ? { paused: true, pausedAt: p.at } : { paused: false, pausedAt: null };
+  }
+
+  pause(): { paused: true; pausedAt: number; alreadyPaused: boolean; grantsCleared: number } {
+    const existing = this.store.paused;
+    const pausedAt = existing ? existing.at : this.now();
+    if (!existing) this.store.setPaused(pausedAt);
+    const grantsCleared = this.grants.size;
+    this.grants.clear();
+    this.acceptedFillAssertions.clear();
+    this.log('broker_paused', {
+      pausedAt,
+      alreadyPaused: existing !== undefined,
+      grantsCleared,
+    });
+    return { paused: true, pausedAt, alreadyPaused: existing !== undefined, grantsCleared };
+  }
+
+  resume(): { paused: false; wasPaused: boolean } {
+    const wasPaused = this.store.clearPaused();
+    this.log('broker_resumed', { wasPaused });
+    return { paused: false, wasPaused };
   }
 
   private dropApprovers(): number {
@@ -242,6 +275,14 @@ export class SignerHandler {
         case 'approver_address':
           this.address?.report(req.pending === true);
           return { ok: true, result: { state: this.addressState() } };
+        case 'pause_status':
+          return { ok: true, result: this.pauseState() };
+        case 'pause':
+          if (!this.pauseAdmin) throw new SignerError('admin_required');
+          return { ok: true, result: this.pause() };
+        case 'resume':
+          if (!this.pauseAdmin) throw new SignerError('admin_required');
+          return { ok: true, result: this.resume() };
         default:
           return { ok: false, error: 'unknown_op' };
       }
@@ -528,6 +569,7 @@ export class SignerHandler {
     now: number,
     o: { handoff?: boolean; field?: FillField } = {},
   ): Check {
+    this.requireNotPaused();
     this.requireAddressOk();
     if (isGrantedApproval(approval)) return this.verifyGrantUse(approval, now, o.field);
     if (
@@ -834,6 +876,7 @@ export class SignerHandler {
   }
 
   private addApprover(req: Extract<SignerRequest, { op: 'add_approver' }>) {
+    this.requireNotPaused();
     this.requireAddressOk();
     const k = req.key as Partial<WebAuthnApproverKey> | undefined;
     const { credentialId, x, y, rpId, origin } = str(k, 'credentialId', 'x', 'y', 'rpId', 'origin');
@@ -883,6 +926,7 @@ export class SignerHandler {
   }
 
   private addNativeApprover(req: Extract<SignerRequest, { op: 'add_native_approver' }>) {
+    this.requireNotPaused();
     this.requireAddressOk();
     const k = req.key as Partial<Extract<SignerRequest, { op: 'add_native_approver' }>['key']>;
     const { x, y, origin } = str(k, 'x', 'y', 'origin');
@@ -945,13 +989,21 @@ export class SignerHandler {
 
   admin(op: string, params: Record<string, unknown>): Record<string, unknown> {
     switch (op) {
-      case 'status':
+      case 'status': {
+        const p = this.pauseState();
         return {
           approvers: this.store.approverCount,
           phoneLatched: this.store.phoneLatched,
           sources: [...this.sources.keys()],
           address: this.addressState(),
+          paused: p.paused,
+          pausedAt: p.pausedAt,
         };
+      }
+      case 'broker.pause':
+        return this.pause();
+      case 'broker.resume':
+        return this.resume();
       case 'approver.list':
         return {
           approvers: this.store.approvers().map((a) => ({

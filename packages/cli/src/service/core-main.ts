@@ -231,6 +231,12 @@ export async function runCoreService(
   if (daemon.intentGuard) {
     log(`  intent guard:  ${daemon.intentGuard.mode}`);
   }
+  const pauseState = await daemon.signer.client.pauseStatus().catch(() => null);
+  if (pauseState?.paused) {
+    log(
+      `  state:         PAUSED${pauseState.pausedAt !== null ? ` (since ${new Date(pauseState.pausedAt).toISOString()})` : ''} (run \`sudo keyflap resume\` to resume)`,
+    );
+  }
   if (address.kind === 'latched' || address.kind === 'paused') {
     log(`  ${addressSummary(address).text}`);
     log('  details and the fix: sudo keyflap doctor');

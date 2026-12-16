@@ -344,6 +344,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       intents: broker.intents,
       policy: broker.policy,
       approvalPending: (id) => broker.approvalPending(id),
+      isPaused: async () => (await broker.isPaused()).paused,
       audit: (e, f) => audit(e, f),
       signIn: {
         offer: (agent, at) => broker.handoffSignInOffer(agent, at),
@@ -482,6 +483,7 @@ function spawnDevSigner(opts: DaemonOptions, passphrase: string): Promise<Signer
     passphrase,
     trustedApproverKeys: opts.trustedApproverKeys,
     highRiskDomains: opts.highRiskDomains ?? [],
+    pauseAdmin: true,
     ...(opts.onSignerLog ? { onLog: opts.onSignerLog } : {}),
     ...(opts.passwordSource ? { sources: devSources(opts.passwordSource) } : {}),
     ...(opts.approverAddress ? { approverAddress: opts.approverAddress } : {}),

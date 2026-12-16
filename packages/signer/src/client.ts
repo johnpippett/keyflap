@@ -22,9 +22,12 @@ import {
   type ListSourceItemsResult,
   macEquals,
   macFor,
+  type PauseResult,
+  type PauseStatusResult,
   type ReleaseSecretRequest,
   type ReleaseSecretResult,
   type RemoveApproverResult,
+  type ResumeResult,
   readFrames,
   type SignerRequest,
   type SignerResponse,
@@ -203,6 +206,18 @@ export class SignerClient {
     return this.call({ op: 'clear_approver_address' });
   }
 
+  pauseStatus(): Promise<PauseStatusResult> {
+    return this.call({ op: 'pause_status' });
+  }
+
+  pause(): Promise<PauseResult> {
+    return this.call({ op: 'pause' });
+  }
+
+  resume(): Promise<ResumeResult> {
+    return this.call({ op: 'resume' });
+  }
+
   close(): void {
     this.closed = true;
     this.socket.destroy();
@@ -216,6 +231,7 @@ export interface SpawnSignerOptions {
   trustedApproverKeys: TrustedApproverKeys;
   highRiskDomains?: readonly string[];
   approverAdmin?: boolean;
+  pauseAdmin?: boolean;
   sources?: SignerSourcesConfig;
   approverAddress?: ApproverAddress;
   onLog?: (line: string) => void;
@@ -253,6 +269,7 @@ export async function spawnSigner(opts: SpawnSignerOptions): Promise<SpawnedSign
       trustedApproverKeys: opts.trustedApproverKeys,
       highRiskDomains: opts.highRiskDomains ?? [],
       approverAdmin: opts.approverAdmin === true,
+      pauseAdmin: opts.pauseAdmin === true,
       ...(opts.sources ? { sources: opts.sources } : {}),
       ...(opts.approverAddress ? { approverAddress: opts.approverAddress } : {}),
     })}\n`,

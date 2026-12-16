@@ -242,7 +242,13 @@ export async function runSignerService(configPath: string, deps: SignerServiceDe
     log,
   });
   const ops = new AdminOps();
-  for (const op of ['status', 'approver.list', 'approver.remove']) {
+  for (const op of [
+    'status',
+    'approver.list',
+    'approver.remove',
+    'broker.pause',
+    'broker.resume',
+  ]) {
     ops.register(op, (params) => {
       try {
         return handler.admin(op, params);

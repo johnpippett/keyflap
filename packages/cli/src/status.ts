@@ -36,6 +36,8 @@ const line = (e: AuditEntry, st: TermStyle = plainStyle) =>
 export interface StatusReport {
   install: 'simple' | 'dev';
   protectsLess: string | null;
+  paused: boolean;
+  pausedAt: number | null;
   agents: { id: string; name: string }[];
   revokedAgents: number;
   credentials: { passkeys: number; passwords: number; bySource: Record<string, number> };
@@ -45,7 +47,14 @@ export interface StatusReport {
 }
 
 export function status(
-  opts: { dataDir: string; db?: DatabaseSync; json: boolean; simple?: boolean; style?: TermStyle },
+  opts: {
+    dataDir: string;
+    db?: DatabaseSync;
+    json: boolean;
+    simple?: boolean;
+    style?: TermStyle;
+    pause?: { paused: boolean; pausedAt: number | null } | null;
+  },
   out: Out,
 ): StatusReport {
   const st = opts.style ?? plainStyle;
@@ -57,9 +66,34 @@ export function status(
     for (const p of passwords) bySource[p.source] = (bySource[p.source] ?? 0) + 1;
     const audit = new AuditLog(db);
     const brokenAt = audit.verify();
+    const allAudit = audit.all();
+    let paused = false;
+    let pausedAt: number | null = null;
+    if (opts.pause !== undefined && opts.pause !== null) {
+      paused = opts.pause.paused;
+      pausedAt = opts.pause.pausedAt;
+    } else {
+      for (let i = allAudit.length - 1; i >= 0; i--) {
+        const row = allAudit[i];
+        if (!row) continue;
+        if (row.event_type === 'broker.paused') {
+          paused = true;
+          const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+          pausedAt = typeof payload.pausedAt === 'number' ? payload.pausedAt : row.ts;
+          break;
+        }
+        if (row.event_type === 'broker.resumed') {
+          paused = false;
+          pausedAt = null;
+          break;
+        }
+      }
+    }
     return {
       install: opts.simple ? 'simple' : 'dev',
       protectsLess: opts.simple ? PROTECTS_LESS : null,
+      paused,
+      pausedAt,
       agents: all.filter((a) => a.revokedAt === null).map((a) => ({ id: a.id, name: a.name })),
       revokedAgents: all.filter((a) => a.revokedAt !== null).length,
       credentials: {
@@ -73,10 +107,10 @@ export function status(
         return { agents: new Set(rows.map((r) => r.agentId)).size, sites: rows.length };
       })(),
       audit: {
-        entries: audit.all().length,
+        entries: allAudit.length,
         intact: brokenAt === null,
         brokenAt,
-        last: lastEntries(audit, 10),
+        last: allAudit.slice(-10).map(toEntry),
       },
     };
   });
@@ -94,6 +128,13 @@ export function status(
       ...(st.level === 0 ? [] : [st.header('status'), '']),
       ...(report.protectsLess ? [st.bold(report.protectsLess), ''] : []),
       `${label('Data dir:   ')} ${opts.dataDir}`,
+      `${label('State:      ')} ${
+        report.paused
+          ? st.bad(
+              `Paused${report.pausedAt !== null ? ` (since ${new Date(report.pausedAt).toISOString()})` : ''}`,
+            )
+          : st.ok('Running')
+      }`,
       `${label('Agents:     ')} ${a.length} active${a.length > 0 ? ` (${a.map((x) => x.name).join(', ')})` : ''}` +
         (report.revokedAgents > 0 ? `, ${report.revokedAgents} revoked` : ''),
       `${label('Credentials:')} ${report.credentials.passkeys} passkeys, ${report.credentials.passwords} password items` +

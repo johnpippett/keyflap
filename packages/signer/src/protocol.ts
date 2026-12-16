@@ -240,6 +240,32 @@ export interface ApproverAddressResult {
   state: AddressState;
 }
 
+export interface PauseStatusRequest {
+  op: 'pause_status';
+}
+export interface PauseStatusResult {
+  paused: boolean;
+  pausedAt: number | null;
+}
+
+export interface PauseRequest {
+  op: 'pause';
+}
+export interface PauseResult {
+  paused: true;
+  pausedAt: number;
+  alreadyPaused: boolean;
+  grantsCleared: number;
+}
+
+export interface ResumeRequest {
+  op: 'resume';
+}
+export interface ResumeResult {
+  paused: false;
+  wasPaused: boolean;
+}
+
 export type SignerRequest =
   | CreateCredentialRequest
   | SignRequest
@@ -256,6 +282,9 @@ export type SignerRequest =
   | AcceptHandoffGrantRequest
   | DropGrantRequest
   | ApproverAddressRequest
-  | ClearApproverAddressRequest;
+  | ClearApproverAddressRequest
+  | PauseStatusRequest
+  | PauseRequest
+  | ResumeRequest;
 
 export type SignerResponse<T = unknown> = { ok: true; result: T } | { ok: false; error: string };

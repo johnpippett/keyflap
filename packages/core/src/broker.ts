@@ -66,6 +66,7 @@ export interface SignerPort {
   }): Promise<ReleaseSecretResult>;
   acceptHandoffGrant?(approval: SignedApproval): Promise<{ grantId: string; until: number }>;
   dropGrant?(grantId: string): Promise<{ dropped: boolean }>;
+  pauseStatus?(): Promise<{ paused: boolean; pausedAt: number | null }>;
 }
 
 export type FillStepKind = 'identifier' | 'password' | 'otp';
@@ -204,6 +205,7 @@ export class Broker {
   private readonly highRisk: readonly string[];
   private readonly keepHooks: KeepSignedInHooks | null;
   private readonly pendingApprovals = new Map<string, number>();
+  private readonly activeApprovals = new Set<(deny: Deny) => void>();
   private handoffOpen: (agentId: string) => boolean = () => false;
   private readonly recentSignIns = new Map<string, string>();
 
@@ -231,6 +233,33 @@ export class Broker {
 
   approvalPending(agentId: string): boolean {
     return (this.pendingApprovals.get(agentId) ?? 0) > 0;
+  }
+
+  cancelPendingApprovals(reason = 'broker_paused'): number {
+    const active = [...this.activeApprovals];
+    for (const cancel of active) cancel(new Deny(reason));
+    return active.length;
+  }
+
+  async isPaused(): Promise<{ paused: boolean; pausedAt: number | null }> {
+    if (!this.signer.pauseStatus) return { paused: false, pausedAt: null };
+    try {
+      const s = await this.signer.pauseStatus();
+      return { paused: s.paused !== false, pausedAt: s.pausedAt ?? null };
+    } catch {
+      return { paused: true, pausedAt: null };
+    }
+  }
+
+  private async checkPaused(): Promise<void> {
+    if (!this.signer.pauseStatus) return;
+    let paused = true;
+    try {
+      paused = (await this.signer.pauseStatus()).paused !== false;
+    } catch {
+      throw new Deny('signer_unreachable');
+    }
+    if (paused) throw new Deny('broker_paused');
   }
 
   private checkAgent(agent: AgentIdentity): void {
@@ -327,6 +356,7 @@ export class Broker {
     try {
       if (!origin.ok) throw new Deny(origin.reason);
       if (req.kind !== 'create' && req.kind !== 'get') throw new Deny('bad_kind');
+      await this.checkPaused();
       const pol = this.checkPolicy(requestId, agent, origin);
       this.checkHandoff(agent);
       return req.kind === 'create'
@@ -390,6 +420,7 @@ export class Broker {
       if (!o.ok || o.origin !== verifiedOrigin || o.host !== target.origin.host) {
         throw new Deny(o.ok ? 'origin_mismatch' : o.reason);
       }
+      await this.checkPaused();
       const pol = this.checkPolicy(requestId, agent, o);
       this.checkHandoff(agent);
       const domain = registrableDomain(o.host);
@@ -806,6 +837,11 @@ export class Broker {
       gone = new Deny('handoff_ended');
       ctl.abort();
     };
+    const onCancel = (deny: Deny) => {
+      gone = deny;
+      ctl.abort();
+    };
+    this.activeApprovals.add(onCancel);
     if (external?.aborted) onExternal();
     else external?.addEventListener('abort', onExternal);
     try {
@@ -816,6 +852,9 @@ export class Broker {
           else ctl.signal.addEventListener('abort', () => reject(gone));
         }),
       ]);
+      if (ctl.signal.aborted && !decision.approved && decision.reason === 'aborted') {
+        throw gone;
+      }
       this.audit.append('approval', {
         requestId: req.binding.requestId,
         approved: decision.approved,
@@ -832,6 +871,7 @@ export class Broker {
       const deviceId = typeof decision.deviceId === 'string' ? decision.deviceId : null;
       return { approval: decision.approval, deviceId };
     } finally {
+      this.activeApprovals.delete(onCancel);
       clearTimeout(timer);
       external?.removeEventListener('abort', onExternal);
     }
@@ -941,6 +981,7 @@ export class Broker {
       if (!isAgent(agent)) throw new Deny('bad_agent');
       const o = checkOriginUrl(verifiedOrigin);
       if (!o.ok || o.origin !== verifiedOrigin) throw new Deny('not_eligible');
+      await this.checkPaused();
       this.checkPolicy(requestId, agent, o);
       const fresh = this.handoffSignInOffer(agent, o);
       if (!fresh.ok) throw new Deny(fresh.reason);
