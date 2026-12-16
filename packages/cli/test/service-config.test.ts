@@ -243,6 +243,28 @@ describe('service config', () => {
     ).toThrow(/persist must be true or false/);
   });
 
+  it('defaultPolicy: omitted by default, deny with --default-deny, and validated', () => {
+    expect(buildLinux(base).core.defaultPolicy).toBeUndefined();
+    const { core } = buildLinux({ ...base, defaultDeny: true });
+    expect(core.defaultPolicy).toBe('deny');
+    expect(parseLinux(JSON.stringify(core)).defaultPolicy).toBe('deny');
+    expect(parseLinux(JSON.stringify({ ...core, defaultPolicy: 'ask' })).defaultPolicy).toBe('ask');
+    for (const bad of ['allow', true, 1, '']) {
+      expect(() => parseLinux(JSON.stringify({ ...core, defaultPolicy: bad }))).toThrow(
+        /defaultPolicy must be ask or deny/,
+      );
+    }
+    const dir = tmpDir();
+    installConfig([
+      '--out-dir',
+      dir,
+      '--approver-origin',
+      'https://box.tail1.ts.net',
+      '--default-deny',
+    ]);
+    expect(JSON.parse(readFileSync(join(dir, 'core.json'), 'utf8')).defaultPolicy).toBe('deny');
+  });
+
   it('APNs for the iOS app: ids in the config, the key only as a credential', () => {
     const apns = {
       keyId: 'ABCDE12345',

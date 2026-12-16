@@ -24,6 +24,7 @@ import type { IntentGuardConfig } from './guard-contract.ts';
 import { HandoffManager } from './handoff.ts';
 import { loadOrCreateHostToken, startIntentServer } from './intent-server.ts';
 import { signerPaths } from './passwords.ts';
+import type { DefaultPolicyMode } from './policy.ts';
 import { SessionTtl } from './session-ttl.ts';
 import { AgentSessions } from './sessions.ts';
 import { dropUnconfiguredSourceRows, SourceSync } from './source-sync.ts';
@@ -99,6 +100,7 @@ export interface DaemonOptions {
   makeApprover?: (deps: ApproverDeps) => Promise<ApproverHandle>;
   trustedApproverKeys: TrustedApproverKeys;
   highRiskDomains?: string[];
+  defaultPolicy?: DefaultPolicyMode;
   mcpHost?: string;
   mcpPort?: number;
   headless?: boolean;
@@ -257,6 +259,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
         },
       },
       ...(opts.highRiskDomains ? { highRiskDomains: opts.highRiskDomains } : {}),
+      ...(opts.defaultPolicy ? { defaultPolicy: opts.defaultPolicy } : {}),
       ...(opts.approvalTimeoutMs ? { approvalTimeoutMs: opts.approvalTimeoutMs } : {}),
       ...(opts.intentTtlMs ? { intentTtlMs: opts.intentTtlMs } : {}),
     });

@@ -294,6 +294,7 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             (connect or change one without re-installing: sudo keyflap
                             password-source add proton-pass|1password)
   --ephemeral-browser       don't save the agents' browser sessions across restarts
+  --default-deny            deny every site unless allowlisted with \`keyflap policy set\`
   --node-tarball FILE       use this node-v26.14.0-darwin-arm64.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
   --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)
@@ -312,7 +313,7 @@ bundle='' launcher='' user=${SUDO_USER:-} origin='' listen='' tls_cert='' tls_ke
 apns_key='' apns_key_id='' apns_team_id='' apns_bundle_id='' apns_sandbox=0 apns_generic=0
 high_risk=() password_source='' no_password_source=0 pp_vault='' pp_vault_set=0 pp_bin=''
 op_vault='' op_vault_set=0 op_bin='' op_token_file='' tailscale_bin=''
-node_tarball='' node_dir='' browsers_dir='' start=1 ephemeral=0
+node_tarball='' node_dir='' browsers_dir='' start=1 ephemeral=0 default_deny=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     --bundle) bundle=${2:?}; shift 2 ;;
@@ -341,6 +342,7 @@ while [[ $# -gt 0 ]]; do
     --node-dir) node_dir=${2:?}; shift 2 ;;
     --browsers-dir) browsers_dir=${2:?}; shift 2 ;;
     --ephemeral-browser) ephemeral=1; shift ;;
+    --default-deny) default_deny=1; shift ;;
     --no-start) start=0; shift ;;
     --xvfb|--headless) die "$1 is Linux-only: the managed browser is always headless on macOS" ;;
     -h|--help) usage; exit 0 ;;
@@ -934,6 +936,7 @@ fi
 [[ -n $tailscale_bin ]] && cfg_args=("${cfg_args[@]}" --tailscale-bin "$tailscale_bin")
 [[ -n $tailscale_localapi ]] && cfg_args=("${cfg_args[@]}" --tailscale-localapi "$tailscale_localapi")
 [[ $ephemeral -eq 1 ]] && cfg_args[${#cfg_args[@]}]=--ephemeral-browser
+[[ $default_deny -eq 1 ]] && cfg_args[${#cfg_args[@]}]=--default-deny
 # install-config.ts writes the darwin browser settings itself (headless, full Chromium).
 "$NODE" --disable-warning=ExperimentalWarning $prefix/app/packages/cli/src/service/install-config.ts "${cfg_args[@]}"
 chmod 0644 /Library/Keyflap/etc/core.json /Library/Keyflap/etc/signer.json /Library/Keyflap/etc/approver.json

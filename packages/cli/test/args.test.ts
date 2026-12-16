@@ -27,6 +27,7 @@ describe('keyflap argument parsing', () => {
       highRisk: [],
       passwordSource: null,
       ephemeralBrowser: false,
+      defaultDeny: false,
     });
     expect(defaultDataDir('/home/u', () => false)).toBe('/home/u/.keyflap');
     expect(
@@ -41,10 +42,14 @@ describe('keyflap argument parsing', () => {
       highRisk: [],
       passwordSource: null,
       ephemeralBrowser: false,
+      defaultDeny: false,
     });
     expect(parseCli(['daemon', '--unprotected', '--mcp-port=9000']).kind).toBe('daemon');
     expect(parseCli(['daemon', '--unprotected', '--ephemeral-browser'])).toMatchObject({
       ephemeralBrowser: true,
+    });
+    expect(parseCli(['daemon', '--unprotected', '--default-deny'])).toMatchObject({
+      defaultDeny: true,
     });
   });
 

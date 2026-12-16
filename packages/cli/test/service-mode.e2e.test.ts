@@ -549,6 +549,7 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
           highRisk: [],
           passwordSource: null,
           ephemeralBrowser: false,
+          defaultDeny: false,
         },
         () => {},
         paths,

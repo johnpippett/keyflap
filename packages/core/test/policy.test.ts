@@ -144,6 +144,29 @@ describe('resolution: every matching rule applies, the strictest wins', () => {
   it('a rule for another site never matches', () => {
     expect(resolvePolicy([rule('example.net', 'deny')], 'a1', t).mode).toBe('ask');
   });
+
+  it('default-deny mode denies unlisted sites and TTL-only rules, and allows explicit allowlist rules', () => {
+    expect(resolvePolicy([], 'a1', t, 'deny')).toEqual({
+      mode: 'deny',
+      allowForMs: null,
+      sessionTtlMs: null,
+      matched: [],
+    });
+    expect(
+      resolvePolicy([rule('example.com', 'none', { sessionTtlMs: 60_000 })], 'a1', t, 'deny'),
+    ).toMatchObject({ mode: 'deny', sessionTtlMs: 60_000 });
+    const allowlisted = [rule('example.com', 'ask', { agentId: 'a1' })];
+    expect(resolvePolicy(allowlisted, 'a1', t, 'deny').mode).toBe('ask');
+    expect(resolvePolicy(allowlisted, 'a2', t, 'deny').mode).toBe('deny');
+    expect(
+      resolvePolicy(
+        [rule('example.com', 'ask'), rule('https://app.example.com', 'deny')],
+        'a1',
+        t,
+        'deny',
+      ).mode,
+    ).toBe('deny');
+  });
 });
 
 describe('PolicyStore (SQLite, read on every resolve)', () => {
@@ -254,6 +277,21 @@ describe('PolicyStore (SQLite, read on every resolve)', () => {
     expect(store.resolve('a1', tenant).mode).toBe('ask');
     expect(() => store.remove('*.tnas.online', ALL_AGENTS)).toThrow(/wildcards/);
     expect(() => store.remove('http://tnas.online', ALL_AGENTS)).toThrow(/https/);
+    db.close();
+  });
+
+  it('respects defaultMode: deny and reflects allowlist edits live', () => {
+    const db = openDb(join(tmpDir(), 'default-deny.sqlite'));
+    const store = new PolicyStore(db, { defaultMode: 'deny' });
+    const t = target('https://app.example.com');
+    expect(store.resolve('a1', t).mode).toBe('deny');
+    store.set('example.com', ALL_AGENTS, { sessionTtlMs: 60_000 });
+    expect(store.resolve('a1', t).mode).toBe('deny');
+    store.set('example.com', 'a1', { mode: 'ask' });
+    expect(store.resolve('a1', t).mode).toBe('ask');
+    expect(store.resolve('a2', t).mode).toBe('deny');
+    store.remove('example.com', 'a1');
+    expect(store.resolve('a1', t).mode).toBe('deny');
     db.close();
   });
 });

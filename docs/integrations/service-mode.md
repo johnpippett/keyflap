@@ -264,7 +264,9 @@ approver front loads),
 `--password-source proton-pass` (below), `--password-source 1password`
 ([1password.md](1password.md#service-mode)), `--headless` / `--xvfb PATH` (below; Linux only,
 refused on a Mac), `--no-start` (write everything, start nothing),
-`--ephemeral-browser` (below), `--node-tarball FILE` / `--node-dir DIR` / `--browsers-dir DIR`
+`--ephemeral-browser` (below), `--default-deny` (deny every site unless allowlisted with
+`sudo keyflap policy set <site> --ask|--ask-strong|--allow-for DUR`; sets `"defaultPolicy": "deny"`
+in `core.json`), `--node-tarball FILE` / `--node-dir DIR` / `--browsers-dir DIR`
 for offline installs, `--password-source none` (disconnect the password manager; without
 `--password-source` an upgrade keeps the connected one), `--tailscale-bin PATH` (the Tailscale CLI the signer runs to watch the approval
 address; the default for a `.ts.net` origin is the first of `/usr/bin/tailscale`,

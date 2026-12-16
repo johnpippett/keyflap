@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { AgentRegistry, ALL_AGENTS, AuditLog, openDb, PolicyStore } from '@aab/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { policyList } from '../src/policy.ts';
+import { status } from '../src/status.ts';
 import { runCli, tmpDir } from './helpers.ts';
 
 describe('keyflap policy / status / audit', () => {
@@ -137,6 +139,37 @@ describe('keyflap policy / status / audit', () => {
     expect(removed.stdout).toContain('Removed the rule for tnas.online.');
     expect(store.resolve(agentId, tenant).mode).toBe('ask');
     expect((await cli('policy', 'remove', 'tnas.online')).code).toBe(1);
+  });
+
+  it('policyList and status surface defaultPolicy: deny when active', () => {
+    const emptyDir = tmpDir();
+    const emptyDb = openDb(join(emptyDir, 'broker.sqlite'));
+    try {
+      let emptyOut = '';
+      policyList(
+        { dataDir: emptyDir, db: emptyDb, agent: null, json: false, defaultPolicy: 'deny' },
+        (t) => {
+          emptyOut += t;
+        },
+      );
+      expect(emptyOut).toContain('default-deny is active');
+
+      let tableOut = '';
+      policyList({ dataDir: dir, db, agent: null, json: false, defaultPolicy: 'deny' }, (t) => {
+        tableOut += t;
+      });
+      expect(tableOut).toContain('Default policy: deny');
+
+      let statusOut = '';
+      const report = status({ dataDir: dir, db, json: false, defaultPolicy: 'deny' }, (t) => {
+        statusOut += t;
+      });
+      expect(report.defaultPolicy).toBe('deny');
+      expect(statusOut).toContain('default-deny');
+    } finally {
+      emptyDb.close();
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
   });
 
   it('status and audit verify / tail; a broken chain is reported and exits 1', async () => {

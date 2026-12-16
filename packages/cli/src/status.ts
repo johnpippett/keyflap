@@ -5,6 +5,7 @@ import {
   AuditLog,
   type AuditRow,
   CredentialRepo,
+  type DefaultPolicyMode,
   SessionStateRepo,
 } from '@aab/core';
 import { listPolicies, type PolicyListing, policyTable, withDb } from './policy.ts';
@@ -41,6 +42,7 @@ export interface StatusReport {
   agents: { id: string; name: string }[];
   revokedAgents: number;
   credentials: { passkeys: number; passwords: number; bySource: Record<string, number> };
+  defaultPolicy?: DefaultPolicyMode;
   policies: PolicyListing[];
   savedSessions: { agents: number; sites: number };
   audit: { entries: number; intact: boolean; brokenAt: number | null; last: AuditEntry[] };
@@ -55,6 +57,7 @@ export function status(
     style?: TermStyle;
     pause?: { paused: boolean; pausedAt: number | null } | null;
     omitStateLine?: boolean;
+    defaultPolicy?: DefaultPolicyMode;
   },
   out: Out,
 ): StatusReport {
@@ -102,6 +105,7 @@ export function status(
         passwords: passwords.length,
         bySource,
       },
+      ...(opts.defaultPolicy === 'deny' ? { defaultPolicy: 'deny' as const } : {}),
       policies: listPolicies(db, null),
       savedSessions: (() => {
         const rows = new SessionStateRepo(db).index();
@@ -146,7 +150,15 @@ export function status(
         (report.revokedAgents > 0 ? `, ${report.revokedAgents} revoked` : ''),
       `${label('Credentials:')} ${report.credentials.passkeys} passkeys, ${report.credentials.passwords} password items` +
         (sources ? ` (${sources})` : ''),
-      `${label('Policies:   ')} ${report.policies.length === 0 ? 'none (every site asks)' : `${report.policies.length} rules`}`,
+      `${label('Policies:   ')} ${
+        opts.defaultPolicy === 'deny'
+          ? report.policies.length === 0
+            ? 'default-deny (0 rules; every site denied)'
+            : `default-deny (${report.policies.length} rules; unlisted sites denied)`
+          : report.policies.length === 0
+            ? 'none (every site asks)'
+            : `${report.policies.length} rules`
+      }`,
       `${label('Saved sessions:')} ${report.savedSessions.agents} agents, ${report.savedSessions.sites} sites`,
       `${label('Audit log:  ')} ${report.audit.entries} entries, ${
         report.audit.intact

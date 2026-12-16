@@ -41,6 +41,7 @@ export interface CoreServiceConfig {
     apns?: ApnsServiceConfig;
   };
   highRisk: string[];
+  defaultPolicy?: 'ask' | 'deny';
   passwordSource: { kind: 'proton-pass' | '1password' } | null;
   browser: (
     | { mode: 'headless'; channel?: 'chromium' }
@@ -157,6 +158,7 @@ export function parseCoreConfig(
       'mcp',
       'approver',
       'highRisk',
+      'defaultPolicy',
       'passwordSource',
       'browser',
       'intentGuard',
@@ -266,6 +268,13 @@ export function parseCoreConfig(
   if (!Array.isArray(hr) || hr.some((d) => typeof d !== 'string' || !DOMAIN_RE.test(d))) {
     throw new ConfigError('highRisk must be a list of lower-case domains');
   }
+  let defaultPolicy: 'ask' | 'deny' | undefined;
+  if (c.defaultPolicy !== undefined) {
+    if (c.defaultPolicy !== 'ask' && c.defaultPolicy !== 'deny') {
+      throw new ConfigError('defaultPolicy must be ask or deny');
+    }
+    defaultPolicy = c.defaultPolicy;
+  }
   let passwordSource: CoreServiceConfig['passwordSource'] = null;
   if (c.passwordSource !== undefined && c.passwordSource !== null) {
     const ps = obj(c.passwordSource, 'passwordSource');
@@ -293,6 +302,7 @@ export function parseCoreConfig(
       ...(ap.apns !== undefined ? { apns: parseApns(ap.apns) } : {}),
     },
     highRisk: hr as string[],
+    ...(defaultPolicy ? { defaultPolicy } : {}),
     passwordSource,
     browser,
     ...(intentGuard ? { intentGuard } : {}),
@@ -338,6 +348,7 @@ export interface InstallOptions {
   tailscaleLocalApi?: string;
   xvfbBin?: string;
   ephemeralBrowser?: boolean;
+  defaultDeny?: boolean;
   xvfbDisplay?: number;
   apns?: ApnsServiceConfig;
   intentGuard?: IntentGuardServiceConfig;
@@ -403,6 +414,7 @@ export function buildServiceConfigs(
       ...(o.apns ? { apns: o.apns } : {}),
     },
     highRisk,
+    ...(o.defaultDeny === true ? { defaultPolicy: 'deny' as const } : {}),
     passwordSource: o.protonPassBin
       ? { kind: 'proton-pass' }
       : o.onePasswordBin

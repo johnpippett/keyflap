@@ -5,6 +5,7 @@ import {
   AgentRegistry,
   ALL_AGENTS,
   AuditLog,
+  type DefaultPolicyMode,
   openDb,
   type PolicyMode,
   type PolicyRule,
@@ -167,13 +168,29 @@ export function policyTable(rows: PolicyListing[]): string {
 }
 
 export function policyList(
-  opts: { dataDir: string; db?: DatabaseSync; agent: string | null; json: boolean },
+  opts: {
+    dataDir: string;
+    db?: DatabaseSync;
+    agent: string | null;
+    json: boolean;
+    defaultPolicy?: DefaultPolicyMode;
+  },
   out: Out,
 ): PolicyListing[] {
   const rows = withDb(opts.db ?? opts.dataDir, (db) => listPolicies(db, opts.agent));
+  const defaultDeny = opts.defaultPolicy === 'deny';
   if (opts.json) out(`${JSON.stringify(rows, null, 2)}\n`);
   else if (rows.length === 0) {
-    out('No policy rules: every site asks (high-risk sites ask with user verification).\n');
-  } else out(policyTable(rows));
+    out(
+      defaultDeny
+        ? 'No policy rules: default-deny is active (every site is denied until allowlisted with keyflap policy set).\n'
+        : 'No policy rules: every site asks (high-risk sites ask with user verification).\n',
+    );
+  } else {
+    if (defaultDeny) {
+      out('Default policy: deny (sites without a matching rule below are denied).\n');
+    }
+    out(policyTable(rows));
+  }
   return rows;
 }

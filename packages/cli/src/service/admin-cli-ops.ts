@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { PolicyMode } from '@aab/core';
+import type { DefaultPolicyMode, PolicyMode } from '@aab/core';
 import { AdminError, type AdminOps } from '@aab/signer/admin-wire';
 import { policyList, policyRemove, policySet } from '../policy.ts';
 import { sessionsList } from '../sessions.ts';
@@ -33,7 +33,12 @@ function printed<T>(fn: (out: (t: string) => void) => T): { text: string; result
   }
 }
 
-export function registerCliAdminOps(ops: AdminOps, db: DatabaseSync, dataDir: string): void {
+export function registerCliAdminOps(
+  ops: AdminOps,
+  db: DatabaseSync,
+  dataDir: string,
+  opts: { defaultPolicy?: DefaultPolicyMode } = {},
+): void {
   ops.register('policy.set', (p) => {
     const site = optStr(p, 'site');
     if (site === null) throw new AdminError('missing site');
@@ -58,7 +63,16 @@ export function registerCliAdminOps(ops: AdminOps, db: DatabaseSync, dataDir: st
   });
   ops.register('policy.list', (p) => ({
     text: printed((out) =>
-      policyList({ dataDir, db, agent: optStr(p, 'agent'), json: p.json === true }, out),
+      policyList(
+        {
+          dataDir,
+          db,
+          agent: optStr(p, 'agent'),
+          json: p.json === true,
+          ...(opts.defaultPolicy ? { defaultPolicy: opts.defaultPolicy } : {}),
+        },
+        out,
+      ),
     ).text,
   }));
   ops.register('policy.remove', (p) => {
@@ -81,7 +95,17 @@ export function registerCliAdminOps(ops: AdminOps, db: DatabaseSync, dataDir: st
         : undefined;
     return {
       text: printed((out) =>
-        status({ dataDir, db, json: p.json === true, pause, omitStateLine: true }, out),
+        status(
+          {
+            dataDir,
+            db,
+            json: p.json === true,
+            pause,
+            omitStateLine: true,
+            ...(opts.defaultPolicy ? { defaultPolicy: opts.defaultPolicy } : {}),
+          },
+          out,
+        ),
       ).text,
     };
   });

@@ -49,6 +49,7 @@ export type Command =
       highRisk: string[];
       passwordSource: PasswordSourceCli | null;
       ephemeralBrowser: boolean;
+      defaultDeny: boolean;
       intentGuard?: IntentGuardConfigCli;
     }
   | { kind: 'approver-list'; dataDir: string; json: boolean }
@@ -176,7 +177,7 @@ export const USAGE = `usage: keyflap <command> [options]
                [--apns-sandbox] [--apns-generic]]]
              [--password-source proton-pass [--proton-pass-vault NAME] [--proton-pass-bin PATH]]
              [--password-source 1password [--1password-vault NAME] [--op-bin PATH]]
-             [--ephemeral-browser] [--intent-guard off|audit|enforce] [--guard-model-dir DIR]
+             [--ephemeral-browser] [--default-deny] [--intent-guard off|audit|enforce] [--guard-model-dir DIR]
       Run the broker as your own OS user: signer, managed browser, intent socket,
       MCP endpoint on 127.0.0.1:N (default ${DEFAULT_MCP_PORT}). Development only: an
       agent with shell access as you can read the broker's files, memory and code
@@ -199,6 +200,8 @@ export const USAGE = `usage: keyflap <command> [options]
       service account: $OP_SERVICE_ACCOUNT_TOKEN must be set (docs/integrations/1password.md).
       Each agent's cookies and site storage are saved (encrypted, DIR/browser-state) and
       restored on the next start; --ephemeral-browser turns that off.
+      --default-deny: deny every site unless an explicit policy rule allows it (allowlist-only
+      mode; allowlist sites with \`keyflap policy set <site> --ask|--ask-strong|--allow-for DUR\`).
       Key-store passphrase: $KEYFLAP_PASSPHRASE, else prompted (needs a TTY).
 
   keyflap approver list [--data-dir DIR] [--json]     (needs the daemon stopped)
@@ -253,7 +256,7 @@ export const USAGE = `usage: keyflap <command> [options]
       agents. Every matching rule applies and the strictest wins: deny > ask-strong >
       ask > allow-for (shortest). High-risk sites are always ask-strong.
         --deny          never sign in here (the denylist); no prompt, audited
-        --ask           approval every time (the default)
+        --ask           approval every time (the default, or allowlist a site under --default-deny)
         --ask-strong    approval on the phone with user verification, short expiry
         --allow-for DUR after one approval, this agent's sign-ins here need none for
                         DUR (e.g. 30m, max 24h); never on high-risk or ask-strong sites
@@ -659,6 +662,7 @@ export function parseCli(argv: readonly string[]): Command {
         '1password-vault': { type: 'string' },
         'op-bin': { type: 'string' },
         'ephemeral-browser': { type: 'boolean' },
+        'default-deny': { type: 'boolean' },
         'intent-guard': { type: 'string' },
         'guard-model-dir': { type: 'string' },
       },
@@ -796,6 +800,7 @@ export function parseCli(argv: readonly string[]): Command {
             }
           : null,
       ephemeralBrowser: values['ephemeral-browser'] === true,
+      defaultDeny: values['default-deny'] === true,
       ...(guardModeRaw !== undefined
         ? {
             intentGuard: {
