@@ -581,6 +581,10 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
       paths,
     );
     expect(statusText).toContain('State:       Paused');
+    expect(statusText.match(/^State:/gm)).toHaveLength(1);
+    await expect(adminCall(paths.adminSocket, 'approver.pair')).rejects.toMatchObject({
+      code: 'refused',
+    });
 
     let statusJson = '';
     await runServiceCommand(

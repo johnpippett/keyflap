@@ -178,9 +178,14 @@ export async function runCoreService(
   registerCoreAdminOps(ops, daemon, {
     intentSocketPath: cfg.intentSocket,
     passwordSource: cfg.passwordSource?.kind ?? null,
+    onPause: () => phone.cancelAll('broker_paused'),
   });
   registerCliAdminOps(ops, daemon.db, cfg.dataDir);
   ops.register('approver.pair', async () => {
+    const ps = await daemon.signer.client.pauseStatus();
+    if (ps.paused) {
+      throw new AdminError('broker is paused; run `sudo keyflap resume` first');
+    }
     await addressSync.refresh();
     try {
       const url = phone.startPairing();

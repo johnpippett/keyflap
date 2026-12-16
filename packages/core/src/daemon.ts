@@ -324,6 +324,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       ...(opts.browserState?.fullSaveMs ? { fullSaveMs: opts.browserState.fullSaveMs } : {}),
     });
     teardown.push(() => sessions.closeAll());
+    const initialPause = await signer.client.pauseStatus().catch(() => null);
+    if (initialPause?.paused) {
+      for (const a of registry.list()) {
+        if (a.revokedAt === null) {
+          await sessions.clearAgent(a.id, 'admin').catch(() => {});
+        }
+      }
+    }
     registry.onRevoke((id) => {
       optins.forgetAgent(id);
       void sessions.discard(id, 'revoked');

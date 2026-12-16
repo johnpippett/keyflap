@@ -188,7 +188,7 @@ export async function runServiceCommand(
             agents: 0,
             cookies: 0,
             pages: 0,
-            offline: true,
+            coreUnreachable: true,
           };
         } else {
           explain(err, paths.adminSocket, m);

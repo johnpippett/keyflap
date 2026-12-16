@@ -54,6 +54,7 @@ export function status(
     simple?: boolean;
     style?: TermStyle;
     pause?: { paused: boolean; pausedAt: number | null } | null;
+    omitStateLine?: boolean;
   },
   out: Out,
 ): StatusReport {
@@ -128,13 +129,19 @@ export function status(
       ...(st.level === 0 ? [] : [st.header('status'), '']),
       ...(report.protectsLess ? [st.bold(report.protectsLess), ''] : []),
       `${label('Data dir:   ')} ${opts.dataDir}`,
-      `${label('State:      ')} ${
-        report.paused
-          ? st.bad(
-              `Paused${report.pausedAt !== null ? ` (since ${new Date(report.pausedAt).toISOString()})` : ''}`,
-            )
-          : st.ok('Running')
-      }`,
+      ...(opts.omitStateLine
+        ? []
+        : [
+            `${label('State:      ')} ${
+              report.paused
+                ? st.bad(
+                    `Paused${report.pausedAt !== null ? ` (since ${new Date(report.pausedAt).toISOString()})` : ''}`,
+                  )
+                : opts.pause !== undefined && opts.pause !== null
+                  ? st.ok('Running')
+                  : st.ok('Not paused (daemon stopped)')
+            }`,
+          ]),
       `${label('Agents:     ')} ${a.length} active${a.length > 0 ? ` (${a.map((x) => x.name).join(', ')})` : ''}` +
         (report.revokedAgents > 0 ? `, ${report.revokedAgents} revoked` : ''),
       `${label('Credentials:')} ${report.credentials.passkeys} passkeys, ${report.credentials.passwords} password items` +

@@ -113,6 +113,7 @@ export class SignerHandler {
   private readonly sources: ReadonlyMap<string, CredentialSource>;
   private readonly address: ApproverAddressWatch | null;
   private readonly startedAt: number;
+  private minIssuedAt: number;
   private readonly now: () => number;
   private readonly log: (event: string, fields: Record<string, unknown>) => void;
   private readonly usedApprovals = new Map<string, number>();
@@ -137,6 +138,7 @@ export class SignerHandler {
     });
     this.now = opts.now ?? Date.now;
     this.startedAt = this.now();
+    this.minIssuedAt = this.startedAt;
     this.log = opts.log ?? (() => {});
     const aa = opts.approverAddress;
     this.address = aa
@@ -205,6 +207,7 @@ export class SignerHandler {
 
   resume(): { paused: false; wasPaused: boolean } {
     const wasPaused = this.store.clearPaused();
+    if (wasPaused) this.minIssuedAt = Math.max(this.minIssuedAt, this.now());
     this.log('broker_resumed', { wasPaused });
     return { paused: false, wasPaused };
   }
@@ -484,6 +487,7 @@ export class SignerHandler {
     } catch (err) {
       throw new SignerError(err instanceof SourceError ? err.reason : 'source_failed');
     }
+    this.requireNotPaused();
     const hosts = Array.isArray(secret.hosts)
       ? secret.hosts.filter((h): h is string => typeof h === 'string')
       : [];
@@ -594,8 +598,10 @@ export class SignerHandler {
       now,
     );
     if (!sig.ok) throw new SignerError(sig.reason);
-    if (approval.statement.issuedAt < this.startedAt) {
-      throw new SignerError('issued_before_signer_start');
+    if (approval.statement.issuedAt < this.minIssuedAt) {
+      throw new SignerError(
+        this.minIssuedAt > this.startedAt ? 'issued_before_resume' : 'issued_before_signer_start',
+      );
     }
     if (sig.method === 'ml-dsa-65' && approval.statement.userVerified !== false) {
       throw new SignerError('uv_requires_phone_approver');

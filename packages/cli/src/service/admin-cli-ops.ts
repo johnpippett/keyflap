@@ -80,7 +80,9 @@ export function registerCliAdminOps(ops: AdminOps, db: DatabaseSync, dataDir: st
         ? { paused: p.paused, pausedAt: typeof p.pausedAt === 'number' ? p.pausedAt : null }
         : undefined;
     return {
-      text: printed((out) => status({ dataDir, db, json: p.json === true, pause }, out)).text,
+      text: printed((out) =>
+        status({ dataDir, db, json: p.json === true, pause, omitStateLine: true }, out),
+      ).text,
     };
   });
   ops.register('audit.verify', () => {

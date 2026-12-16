@@ -17,6 +17,7 @@ import {
   type DaemonOptions,
   type IntentGuardConfig,
   onePasswordEnv,
+  pauseCore,
   startDaemon,
 } from '@aab/core';
 import { startMcpHttpServer } from '@aab/mcp';
@@ -245,41 +246,17 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
   devOps.register('broker.pause_status', () => daemon.signer.client.pauseStatus());
   devOps.register('broker.pause', async () => {
     const s = await daemon.signer.client.pause();
-    const approvalsCancelled = daemon.broker.cancelPendingApprovals('broker_paused');
-    const handoffsEnded = daemon.handoffs.cancelAll();
-    const coreGrants = daemon.broker.grants.clear();
-    const grantsCleared = Math.max(s.grantsCleared, coreGrants);
-    const ids = daemon.registry
-      .list()
-      .filter((a) => a.revokedAt === null)
-      .map((a) => a.id);
-    let cookies = 0;
-    let pages = 0;
-    for (const id of ids) {
-      const r = await daemon.sessions.clearAgent(id, 'admin');
-      cookies += r.cookies;
-      pages += r.pages;
-    }
-    daemon.broker.audit.append('broker.paused', {
+    const core = await pauseCore(daemon, {
       via: 'cli',
-      agents: ids.length,
-      cookies,
-      pages,
-      grantsCleared,
-      approvalsCancelled,
-      handoffsEnded,
       pausedAt: s.pausedAt,
+      grantsCleared: s.grantsCleared,
+      onPause: () => phoneRef.current?.cancelAll('broker_paused'),
     });
     return {
       paused: true,
       pausedAt: s.pausedAt,
       alreadyPaused: s.alreadyPaused,
-      grantsCleared,
-      approvalsCancelled,
-      handoffsEnded,
-      agents: ids.length,
-      cookies,
-      pages,
+      ...core,
     };
   });
   devOps.register('broker.resume', async () => {

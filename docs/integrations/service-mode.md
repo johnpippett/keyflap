@@ -37,9 +37,9 @@ does.
 | Socket (Linux) | Socket (macOS) | Who can connect | For |
 |---|---|---|---|
 | `/run/keyflap/intent.sock` | `/Library/Keyflap/run/core/intent.sock` | you (owner, 0600) | your Claude Code hook |
-| `/run/keyflap/admin.sock` | `/Library/Keyflap/run/core/admin.sock` | root (0600) | `sudo keyflap agent/password/approver pair/status` |
+| `/run/keyflap/admin.sock` | `/Library/Keyflap/run/core/admin.sock` | root (0600) | `sudo keyflap agent/password/approver pair/pause/resume/status` |
 | `/run/keyflap-signer/signer.sock` | `/Library/Keyflap/run/signer/signer.sock` | the core user (group, 0660; dir `root:keyflap-core` or `root:_keyflap-core`, 0750) | the core, plus the HMAC channel key |
-| `/run/keyflap-signer/admin.sock` | `/Library/Keyflap/run/signer/admin.sock` | root (0600) | `sudo keyflap approver list/remove` |
+| `/run/keyflap-signer/admin.sock` | `/Library/Keyflap/run/signer/admin.sock` | root (0600) | `sudo keyflap approver list/remove, pause/resume` |
 | `/run/keyflap-approver/api.sock` | `/Library/Keyflap/run/approver/api.sock` | the web user (group, 0660; dir `root:keyflap-web` or `root:_keyflap-web`, 0750) | the approver front, forwarding the phone's API calls to the core |
 | `127.0.0.1:8765` (TCP) | same | anyone with an agent token | the agent's MCP endpoint |
 | `127.0.0.1:8766` (TCP) | same, plus `[::1]:8766` | your phone, through your TLS proxy | the approver page (systemd or launchd holds the port) |

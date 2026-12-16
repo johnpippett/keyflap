@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import type { CredentialSource } from '@aab/sources';
 import { describe, expect, it } from 'vitest';
 import { fillScope, sha256B64url } from '../src/approval.ts';
 import { KeyStore } from '../src/keystore.ts';
@@ -209,5 +210,146 @@ describe('signer pause latch (KEYF-126)', () => {
       ),
     });
     expect(freshSign.ok).toBe(true);
+  });
+
+  it('rejects approvals issued before resume even if still unexpired', () => {
+    const dir = tmpDir();
+    const storePath = join(dir, 'keys.enc.json');
+    const approver = testApprover();
+    let now = 1_700_000_000_000;
+    const h = new SignerHandler({
+      store: KeyStore.open(storePath, 'test-pass'),
+      trustedApproverKeys: approver.trusted,
+      now: () => now,
+    });
+    const createCd = clientData('webauthn.create', 'https://example.com');
+    const created = h.handle({
+      op: 'create_credential',
+      rpId: 'example.com',
+      userHandle: 'dXNlcg',
+      clientDataJSON: createCd,
+      approval: approver.sign(
+        statement({
+          kind: 'webauthn.create',
+          clientDataJSON: createCd,
+          issuedAt: now,
+          expiresAt: now + 60_000,
+        }),
+      ),
+    });
+    expect(created.ok).toBe(true);
+    const { credentialId } = (created as { ok: true; result: { credentialId: string } }).result;
+
+    const getCd = clientData('webauthn.get', 'https://example.com');
+    const prePauseApproval = approver.sign(
+      statement({
+        kind: 'webauthn.get',
+        credentialId,
+        clientDataJSON: getCd,
+        issuedAt: now,
+        expiresAt: now + 60_000,
+      }),
+    );
+
+    now += 1000;
+    h.admin('broker.pause', {});
+    now += 1000;
+    h.admin('broker.resume', {});
+
+    const staleAttempt = h.handle({
+      op: 'sign',
+      credentialId,
+      authenticatorData: authData('example.com'),
+      clientDataJSON: getCd,
+      approval: prePauseApproval,
+    });
+    expect(staleAttempt).toEqual({ ok: false, error: 'issued_before_resume' });
+
+    const freshAttempt = h.handle({
+      op: 'sign',
+      credentialId,
+      authenticatorData: authData('example.com'),
+      clientDataJSON: getCd,
+      approval: approver.sign(
+        statement({
+          kind: 'webauthn.get',
+          credentialId,
+          clientDataJSON: getCd,
+          issuedAt: now,
+          expiresAt: now + 60_000,
+        }),
+      ),
+    });
+    expect(freshAttempt.ok).toBe(true);
+  });
+
+  it('re-checks pause latch after external source fetch so an in-flight pause blocks secret release and grant creation', async () => {
+    const dir = tmpDir();
+    const storePath = join(dir, 'keys.enc.json');
+    const approver = testApprover();
+    let now = 1_700_000_000_000;
+    let onFetch: (() => void) | null = null;
+    const source: CredentialSource = {
+      kind: 'proton-pass',
+      async list() {
+        return [];
+      },
+      async fetch() {
+        onFetch?.();
+        return { hosts: ['example.com'], password: 'vault-secret-value', totp: null };
+      },
+    };
+    const h = new SignerHandler({
+      store: KeyStore.open(storePath, 'test-pass'),
+      trustedApproverKeys: approver.trusted,
+      sources: [source],
+      now: () => now,
+    });
+    onFetch = () => {
+      h.admin('broker.pause', {});
+    };
+
+    const grantReqId = randomUUID();
+    const res = await h.dispatch({
+      op: 'release_secret',
+      itemId: 'proton-pass:item-1',
+      field: 'password',
+      approval: approver.sign(
+        statement({
+          requestId: grantReqId,
+          kind: 'fill',
+          rpId: 'example.com',
+          credentialId: 'proton-pass:item-1',
+          clientDataJSON: clientData('webauthn.get', 'https://example.com'),
+          clientDataHash: sha256B64url(fillScope(['password'])),
+          issuedAt: now,
+          expiresAt: now + 60_000,
+          grant: { agentId: 'agent-1', until: now + 300_000 },
+        }),
+      ),
+    });
+    expect(res).toEqual({ ok: false, error: 'broker_paused' });
+
+    now += 1000;
+    h.admin('broker.resume', {});
+    const grantAttempt = await h.dispatch({
+      op: 'release_secret',
+      itemId: 'proton-pass:item-1',
+      field: 'password',
+      approval: {
+        grantId: grantReqId,
+        agentId: 'agent-1',
+        statement: statement({
+          kind: 'fill',
+          rpId: 'example.com',
+          credentialId: 'proton-pass:item-1',
+          clientDataJSON: clientData('webauthn.get', 'https://example.com'),
+          clientDataHash: sha256B64url(fillScope(['password'])),
+          issuedAt: now,
+          expiresAt: now + 60_000,
+        }),
+      },
+    });
+    expect(grantAttempt).toEqual({ ok: false, error: 'unknown_grant' });
   });
 });

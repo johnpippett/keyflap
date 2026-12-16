@@ -24,6 +24,7 @@ export interface PauseOutcome {
   cookies: number;
   pages: number;
   offline?: boolean;
+  coreUnreachable?: boolean;
 }
 
 export interface ResumeOutcome {
@@ -38,7 +39,11 @@ export function formatPauseOutcome(r: PauseOutcome, json: boolean, resumeCmd: st
   if (r.grantsCleared > 0) parts.push(`${r.grantsCleared} allow-for grant(s) cleared`);
   if (r.approvalsCancelled > 0) parts.push(`${r.approvalsCancelled} pending approval(s) cancelled`);
   if (r.handoffsEnded > 0) parts.push(`${r.handoffsEnded} live handoff(s) ended`);
-  if (r.offline) {
+  if (r.coreUnreachable) {
+    parts.push(
+      "keyflap-core is not running (saved sessions will be wiped when it starts; broker.paused was not written to core's audit log)",
+    );
+  } else if (r.offline) {
     parts.push(`queued session clear for ${r.agents} agent(s) on next start`);
   } else {
     parts.push(

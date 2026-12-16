@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { AgentRegistry, AuditLog, openDb, SessionStateRepo, withItemSigner } from '@aab/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseCli } from '../src/args.ts';
-import { brokerPause, brokerResume } from '../src/pause.ts';
+import { brokerPause, brokerResume, formatPauseOutcome } from '../src/pause.ts';
 import { status } from '../src/status.ts';
 
 const tempDirs: string[] = [];
@@ -75,9 +75,33 @@ describe('keyflap pause and resume CLI (KEYF-126)', () => {
       paused: false,
       pausedAt: null,
     });
-    const reportResumed = status({ dataDir, json: true }, () => {});
+    let resumedText = '';
+    const reportResumed = status({ dataDir, json: false }, (t) => {
+      resumedText += t;
+    });
     expect(reportResumed.paused).toBe(false);
+    expect(resumedText).toContain('Not paused (daemon stopped)');
+    expect(resumedText).not.toContain('Running');
     expect(reportResumed.audit.intact).toBe(true);
     expect(reportResumed.audit.last.some((e) => e.event === 'broker.resumed')).toBe(true);
+
+    const unreachableText = formatPauseOutcome(
+      {
+        paused: true,
+        pausedAt: paused.pausedAt,
+        alreadyPaused: false,
+        grantsCleared: 0,
+        approvalsCancelled: 0,
+        handoffsEnded: 0,
+        agents: 0,
+        cookies: 0,
+        pages: 0,
+        coreUnreachable: true,
+      },
+      false,
+      'sudo keyflap resume',
+    );
+    expect(unreachableText).toContain('keyflap-core is not running');
+    expect(unreachableText).not.toContain('queued session clear');
   });
 });

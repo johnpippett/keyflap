@@ -14,6 +14,64 @@ function siteParam(p: Record<string, unknown>): string {
 export interface CoreAdminInfo {
   intentSocketPath: string;
   passwordSource: string | null;
+  onPause?: () => void;
+}
+
+export interface CorePauseResult {
+  agents: number;
+  cookies: number;
+  pages: number;
+  grantsCleared: number;
+  approvalsCancelled: number;
+  handoffsEnded: number;
+}
+
+export async function pauseCore(
+  daemon: Daemon,
+  opts: {
+    via: 'admin' | 'cli';
+    pausedAt?: number | null;
+    grantsCleared?: number;
+    onPause?: () => void;
+  },
+): Promise<CorePauseResult> {
+  const approvalsCancelled = daemon.broker.cancelPendingApprovals('broker_paused');
+  try {
+    opts.onPause?.();
+  } catch {}
+  const handoffsEnded = daemon.handoffs.cancelAll();
+  const coreGrants = daemon.broker.grants.clear();
+  const grantsCleared = Math.max(opts.grantsCleared ?? 0, coreGrants);
+  const agents = daemon.registry
+    .list()
+    .filter((a) => a.revokedAt === null)
+    .map((a) => a.id);
+  let cookies = 0;
+  let pages = 0;
+  for (const id of agents) {
+    const r = await daemon.sessions.clearAgent(id, 'admin');
+    cookies += r.cookies;
+    pages += r.pages;
+  }
+  const pausedAt = typeof opts.pausedAt === 'number' ? opts.pausedAt : null;
+  daemon.broker.audit.append('broker.paused', {
+    via: opts.via,
+    agents: agents.length,
+    cookies,
+    pages,
+    grantsCleared,
+    approvalsCancelled,
+    handoffsEnded,
+    ...(pausedAt !== null ? { pausedAt } : {}),
+  });
+  return {
+    agents: agents.length,
+    cookies,
+    pages,
+    grantsCleared,
+    approvalsCancelled,
+    handoffsEnded,
+  };
 }
 
 function str(params: Record<string, unknown>, key: string, opts: { optional?: boolean } = {}) {
@@ -179,41 +237,13 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
   );
 
   ops.register('broker.pause', (p) =>
-    asAdmin(async () => {
-      const approvalsCancelled = daemon.broker.cancelPendingApprovals('broker_paused');
-      const handoffsEnded = daemon.handoffs.cancelAll();
-      const grantsCleared = daemon.broker.grants.clear();
-      const agents = daemon.registry
-        .list()
-        .filter((a) => a.revokedAt === null)
-        .map((a) => a.id);
-      let cookies = 0;
-      let pages = 0;
-      for (const id of agents) {
-        const r = await daemon.sessions.clearAgent(id, 'admin');
-        cookies += r.cookies;
-        pages += r.pages;
-      }
-      const pausedAt = typeof p.pausedAt === 'number' ? p.pausedAt : null;
-      audit('broker.paused', {
+    asAdmin(() =>
+      pauseCore(daemon, {
         via: 'admin',
-        agents: agents.length,
-        cookies,
-        pages,
-        grantsCleared,
-        approvalsCancelled,
-        handoffsEnded,
-        ...(pausedAt !== null ? { pausedAt } : {}),
-      });
-      return {
-        agents: agents.length,
-        cookies,
-        pages,
-        grantsCleared,
-        approvalsCancelled,
-        handoffsEnded,
-      };
-    }),
+        pausedAt: typeof p.pausedAt === 'number' ? p.pausedAt : null,
+        ...(info.onPause ? { onPause: info.onPause } : {}),
+      }),
+    ),
   );
 
   ops.register('broker.resume', (p) =>
