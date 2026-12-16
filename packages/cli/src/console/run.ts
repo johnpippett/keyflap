@@ -163,7 +163,7 @@ async function pickOne(io: ConsoleIo, choices: Choice[]): Promise<Choice> {
   return shown[Number(k)] as Choice;
 }
 
-async function askField(io: ConsoleIo, f: Field): Promise<Answer> {
+async function askField(io: ConsoleIo, f: Field, snap: Snapshot | null): Promise<Answer> {
   const p = io.ctx.prompt;
   switch (f.kind) {
     case 'text':
@@ -172,8 +172,9 @@ async function askField(io: ConsoleIo, f: Field): Promise<Answer> {
         if (v !== '' || !f.required) return { value: v, words: v };
       }
     case 'choice': {
-      const v = await choose(p, f.question, f.options, f.options[0]?.[0] ?? '', io.ui.out);
-      return { value: v, words: f.options.find(([k]) => k === v)?.[1] ?? v };
+      const options = typeof f.options === 'function' ? f.options(snap) : f.options;
+      const v = await choose(p, f.question, options, options[0]?.[0] ?? '', io.ui.out);
+      return { value: v, words: options.find(([k]) => k === v)?.[1] ?? v };
     }
     case 'agent': {
       const agents = AGENTS.parse(await json(io, AGENTS.argv)).filter((a) => a.revokedAt === null);
@@ -191,36 +192,41 @@ async function askField(io: ConsoleIo, f: Field): Promise<Answer> {
   }
 }
 
-async function fill(io: ConsoleIo, a: Extract<Action, { kind: 'form' }>): Promise<Answers> {
+async function fill(
+  io: ConsoleIo,
+  a: Extract<Action, { kind: 'form' }>,
+  snap: Snapshot | null,
+): Promise<Answers> {
   const answers: Record<string, Answer> = {};
   for (const f of a.fields) {
     if (a.when && !a.when(f.key, answers)) continue;
-    answers[f.key] = await askField(io, f);
+    answers[f.key] = await askField(io, f, snap);
   }
   return answers;
 }
 
-async function perform(io: ConsoleIo, a: Action): Promise<void> {
+async function perform(io: ConsoleIo, a: Action, snap: Snapshot | null): Promise<void> {
   switch (a.kind) {
     case 'show':
       show(io.ui, await command(io, consoleCommand(a.argv)));
       return;
     case 'list': {
       const rows = a.rows(await json(io, a.argv));
-      show(io.ui, rows.length === 0 ? a.none : rows.join('\n'));
+      const none = typeof a.none === 'function' ? a.none(snap) : a.none;
+      show(io.ui, rows.length === 0 ? none : rows.join('\n'));
       return;
     }
     case 'pick': {
       const choices = a.choices(await json(io, a.argv));
       if (choices.length === 0) {
-        io.ui.out(a.none);
+        io.ui.out(typeof a.none === 'function' ? a.none(snap) : a.none);
         return;
       }
       await change(io, await pickOne(io, choices));
       return;
     }
     case 'form': {
-      await change(io, a.build(await fill(io, a)));
+      await change(io, a.build(await fill(io, a, snap)));
       return;
     }
     case 'flow':
@@ -292,7 +298,7 @@ async function section(io: ConsoleIo, state: State, sections: readonly Section[]
     const action = s.actions[Number(at)] as Action;
     await io.ui.page(action.label, 'replace');
     try {
-      await perform(io, action);
+      await perform(io, action, state.snap);
     } catch (err) {
       if (err instanceof PromptAborted) continue;
       if (err instanceof CommandFailed && err.output.trim() !== '') show(io.ui, err.output);

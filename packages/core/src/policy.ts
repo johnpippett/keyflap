@@ -36,6 +36,7 @@ export interface EffectivePolicy {
   allowForMs: number | null;
   sessionTtlMs: number | null;
   matched: { pattern: string; agentId: string }[];
+  defaultDeny?: boolean;
 }
 
 export const DEFAULT_POLICY: EffectivePolicy = {
@@ -128,7 +129,14 @@ export function resolvePolicy(
   const hits = rules.filter(
     (r) => (r.agentId === agentId || r.agentId === ALL_AGENTS) && patternMatches(r.pattern, target),
   );
-  if (hits.length === 0) return { ...DEFAULT_POLICY, mode: defaultMode, matched: [] };
+  if (hits.length === 0) {
+    return {
+      ...DEFAULT_POLICY,
+      mode: defaultMode,
+      matched: [],
+      ...(defaultMode === 'deny' ? { defaultDeny: true } : {}),
+    };
+  }
   let mode: PolicyMode | null = null;
   let allowForMs: number | null = null;
   let sessionTtlMs: number | null = null;
@@ -148,12 +156,14 @@ export function resolvePolicy(
       allowForMs = Math.min(allowForMs ?? Number.POSITIVE_INFINITY, r.allowForMs as number);
     }
   }
+  const defaultedDeny = mode === null && defaultMode === 'deny';
   const finalMode = mode ?? defaultMode;
   return {
     mode: finalMode,
     allowForMs: finalMode === 'allow-for' ? allowForMs : null,
     sessionTtlMs,
     matched: hits.map((r) => ({ pattern: r.pattern, agentId: r.agentId })),
+    ...(defaultedDeny ? { defaultDeny: true } : {}),
   };
 }
 

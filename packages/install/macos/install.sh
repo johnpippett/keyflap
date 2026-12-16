@@ -294,7 +294,7 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             (connect or change one without re-installing: sudo keyflap
                             password-source add proton-pass|1password)
   --ephemeral-browser       don't save the agents' browser sessions across restarts
-  --default-deny            deny every site unless allowlisted with \`keyflap policy set\`
+  --default-deny            deny every site unless allowlisted with `keyflap policy set`
   --node-tarball FILE       use this node-v26.14.0-darwin-arm64.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
   --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)

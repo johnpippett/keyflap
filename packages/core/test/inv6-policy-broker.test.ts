@@ -350,6 +350,16 @@ describe('invariant 6: policy at the broker (deny, allow-for grants, ask-strong)
     expect(await ddGet(A1)).toEqual({ ok: false, name: 'NotAllowedError' });
     expect(approver.seen.length).toBe(n0);
     expect(lastDenied()).toBe('policy_deny');
+    const ttlPolEvent = events()
+      .filter((e) => e.type === 'policy')
+      .at(-1);
+    expect(ttlPolEvent?.p).toMatchObject({
+      agentId: A1.id,
+      verifiedOrigin: ORIGIN,
+      mode: 'deny',
+      defaultDeny: true,
+      rules: [{ pattern: 'example.com', agentId: ALL_AGENTS }],
+    });
 
     ddBroker.policy.set(ORIGIN, A1.id, { mode: 'ask' });
     expect((await ddGet(A1)).ok).toBe(true);

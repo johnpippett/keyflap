@@ -549,7 +549,7 @@ export class Broker {
         verifiedOrigin: o.origin,
         mode: pol.mode,
         ...(pol.allowForMs !== null ? { allowForMs: pol.allowForMs } : {}),
-        ...(pol.matched.length === 0 && pol.mode === 'deny' ? { defaultDeny: true } : {}),
+        ...(pol.defaultDeny ? { defaultDeny: true } : {}),
         rules: pol.matched,
       });
     }

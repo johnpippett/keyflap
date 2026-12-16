@@ -187,7 +187,7 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             Xvfb on root's PATH, else /usr/bin/Xvfb; it must be root-only)
   --headless                run the managed browser headless instead of on Xvfb
   --ephemeral-browser       don't save the agents' browser sessions across restarts
-  --default-deny            deny every site unless allowlisted with \`keyflap policy set\`
+  --default-deny            deny every site unless allowlisted with `keyflap policy set`
   --node-tarball FILE       use this node-v26.14.0-linux-*.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
   --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)

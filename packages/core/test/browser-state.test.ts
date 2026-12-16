@@ -254,6 +254,46 @@ describe('SessionPersistence verdicts (policy, high-risk + opt-in, TTL, clears)'
     expect(v('example.org')).toEqual({ reason: 'deny' });
   });
 
+  it('default-deny drops unlisted and TTL-only sites, keeps narrow origin/subdomain allowlists, and honors explicit denies', () => {
+    const ddPolicy = new PolicyStore(db, { defaultMode: 'deny' });
+    const ddPersist = new SessionPersistence({
+      store: new BrowserStateStore({ dir: join(tmpDir(), 'bs-dd'), key }),
+      repo,
+      optins,
+      policy: ddPolicy,
+      highRiskDomains: ['bank.localhost'],
+      isActive: () => true,
+      audit: (e, f) => audits.push({ e, f }),
+      now: () => now,
+    });
+    const ddv = (site: string, known: string[] = []) => ddPersist.verdictFor(agentId)(site, known);
+
+    expect(ddv('example.com', ['https://app.example.com'])).toEqual({ reason: 'deny' });
+
+    ddPolicy.set('example.com', '*', { sessionTtlMs: 60_000 });
+    expect(ddv('example.com', ['https://app.example.com'])).toEqual({ reason: 'deny' });
+
+    ddPolicy.set('https://app.example.com', agentId, { mode: 'ask' });
+    repo.upsertClock({
+      agentId,
+      origin: 'https://app.example.com',
+      host: 'app.example.com',
+      startedAt: now - 1_000,
+    });
+    expect(ddv('example.com', ['https://app.example.com'])).toBeNull();
+
+    ddPolicy.set('sub.example.org', '*', { mode: 'ask' });
+    expect(ddv('example.org', ['https://sub.example.org'])).toBeNull();
+
+    ddPolicy.set('http://rp.localhost:3000', '*', { mode: 'ask' });
+    expect(ddv('rp.localhost', ['http://rp.localhost:3000'])).toBeNull();
+
+    ddPolicy.set('https://admin.example.com', '*', { mode: 'deny' });
+    expect(ddv('example.com', ['https://app.example.com', 'https://admin.example.com'])).toEqual({
+      reason: 'deny',
+    });
+  });
+
   it('high-risk sites are kept only with the owner opt-in for this agent (or all agents)', () => {
     expect(v('paypal.com')).toEqual({ reason: 'highRisk' });
     expect(v('bank.localhost')).toEqual({ reason: 'highRisk' });

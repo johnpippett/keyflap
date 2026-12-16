@@ -16,9 +16,13 @@ from or tightens the design. Keep this current.
   continuing to enforce `ask-strong` on top.
 - **Applies across all broker surfaces.** `Broker`, `HandoffManager`, and `SessionPersistence`
   all share `broker.policy`, so `--default-deny` denies passkey `create`/`get`, password+TOTP
-  fills, `browser_handoff`, and saved-session restores for unlisted sites. Default-denied
-  credential requests audit a `policy` event (`mode: 'deny'`, `defaultDeny: true`, `rules: []`)
-  before `denied {reason: 'policy_deny'}`.
+  fills, `browser_handoff`, and saved-session restores for unlisted sites. `resolvePolicy` marks
+  default-deny fallback with `defaultDeny: true` (including when only a TTL-only rule matched),
+  which distinguishes it from an explicit `--deny` rule: `Broker.checkPolicy` audits
+  `defaultDeny: true` on the `policy` event before `denied {reason: 'policy_deny'}`, and
+  `SessionPersistence.verdictFor` keeps a site whose allowlist rule is narrower than the site
+  (an exact origin or subdomain) as long as at least one checked origin is allowlisted and none
+  is explicitly denied.
 - **Configuration boundary.** Dev mode exposes `keyflap daemon --unprotected --default-deny`;
   service mode exposes `install.sh --default-deny` (Linux and macOS), which writes
   `"defaultPolicy": "deny"` to the root-owned `core.json` (read by `parseCoreConfig`, passed to

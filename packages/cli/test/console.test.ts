@@ -2,6 +2,7 @@ import { plainStyle, stripStyle } from '@aab/approver';
 import { describe, expect, it } from 'vitest';
 import { USAGE } from '../src/args.ts';
 import { SECTIONS } from '../src/console/menu.ts';
+import { parseStatus } from '../src/console/overview.ts';
 import { ConsoleRefused, consoleCommand } from '../src/console/run.ts';
 import { type ConsoleCapture, captureConsole, ESC, type Step, TOUR } from './console-capture.ts';
 import { runCli } from './helpers.ts';
@@ -227,5 +228,41 @@ describe('console: only commands that print no secret', () => {
     const r = await runCli([], { env: { KEYFLAP_MODE: 'service' } });
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(USAGE);
+  });
+
+  it('reflects defaultPolicy: deny in status snapshot and Sign-in rules menu copy', () => {
+    const base = {
+      service: {
+        core: { agents: 1, passwords: 0, passwordSource: null },
+        signer: { approvers: 1 },
+      },
+    };
+    const words = () => ({ line: 'ok', fix: null });
+    const askSnap = parseStatus(JSON.stringify(base), words);
+    const denySnap = parseStatus(JSON.stringify({ ...base, defaultPolicy: 'deny' }), words);
+    expect(askSnap.defaultDeny).toBeUndefined();
+    expect(denySnap.defaultDeny).toBe(true);
+
+    const rulesSection = SECTIONS.find((s) => s.title === 'Sign-in rules');
+    if (!rulesSection) throw new Error('missing Sign-in rules section');
+    expect(rulesSection.intro(askSnap)).toContain('asks by default');
+    expect(rulesSection.intro(denySnap)).toContain('denied by default');
+
+    const see = rulesSection.actions.find((a) => a.kind === 'list');
+    if (see?.kind !== 'list' || typeof see.none !== 'function') {
+      throw new Error('missing dynamic none copy on Sign-in rules list');
+    }
+    expect(see.none(askSnap)).toContain('every sign-in asks');
+    expect(see.none(denySnap)).toContain('every sign-in is denied');
+
+    const setRule = rulesSection.actions.find((a) => a.kind === 'form');
+    const modeField =
+      setRule?.kind === 'form' ? setRule.fields.find((f) => f.key === 'mode') : null;
+    if (modeField?.kind !== 'choice' || typeof modeField.options !== 'function') {
+      throw new Error('missing dynamic mode options on Set a rule form');
+    }
+    expect(modeField.options(askSnap)[0]?.[1]).toContain('(the default)');
+    expect(modeField.options(denySnap)[0]?.[1]).toContain('allowlist');
+    expect(modeField.options(denySnap)[3]?.[1]).toContain('(the default)');
   });
 });

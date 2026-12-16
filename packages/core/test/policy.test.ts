@@ -151,21 +151,26 @@ describe('resolution: every matching rule applies, the strictest wins', () => {
       allowForMs: null,
       sessionTtlMs: null,
       matched: [],
+      defaultDeny: true,
     });
     expect(
       resolvePolicy([rule('example.com', 'none', { sessionTtlMs: 60_000 })], 'a1', t, 'deny'),
-    ).toMatchObject({ mode: 'deny', sessionTtlMs: 60_000 });
+    ).toMatchObject({ mode: 'deny', sessionTtlMs: 60_000, defaultDeny: true });
     const allowlisted = [rule('example.com', 'ask', { agentId: 'a1' })];
-    expect(resolvePolicy(allowlisted, 'a1', t, 'deny').mode).toBe('ask');
-    expect(resolvePolicy(allowlisted, 'a2', t, 'deny').mode).toBe('deny');
-    expect(
-      resolvePolicy(
-        [rule('example.com', 'ask'), rule('https://app.example.com', 'deny')],
-        'a1',
-        t,
-        'deny',
-      ).mode,
-    ).toBe('deny');
+    expect(resolvePolicy(allowlisted, 'a1', t, 'deny')).toMatchObject({ mode: 'ask' });
+    expect(resolvePolicy(allowlisted, 'a1', t, 'deny').defaultDeny).toBeUndefined();
+    expect(resolvePolicy(allowlisted, 'a2', t, 'deny')).toMatchObject({
+      mode: 'deny',
+      defaultDeny: true,
+    });
+    const explicitDeny = resolvePolicy(
+      [rule('example.com', 'ask'), rule('https://app.example.com', 'deny')],
+      'a1',
+      t,
+      'deny',
+    );
+    expect(explicitDeny.mode).toBe('deny');
+    expect(explicitDeny.defaultDeny).toBeUndefined();
   });
 });
 
