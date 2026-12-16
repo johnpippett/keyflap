@@ -241,37 +241,35 @@ describe('install.sh hands the signer a root-only tailscale to watch the approve
       });
     });
 
-    it('localapi_socket_problem refuses a non-socket file or user-owned socket', async () => {
-      await withSocket((sock, dir) => {
-        const notSocket = join(dir, 'plain');
-        writeFileSync(notSocket, 'hi');
-        const code = [
-          'set -euo pipefail',
-          shellFunction(scripts.linux, 'localapi_socket_problem'),
-          `localapi_socket_problem ${sock}`,
-        ].join('\n');
-        const r = spawnSync('bash', ['-c', code], {
-          encoding: 'utf8',
-          env: { PATH: '/usr/bin:/bin' },
-        });
+    it('localapi_socket_problem refuses a non-socket file, missing dir, non-canonical path, or user-owned socket', async () => {
+      await withSocket((sock) => {
+        const run = (arg: string) =>
+          spawnSync(
+            'bash',
+            [
+              '-c',
+              [
+                'set -euo pipefail',
+                shellFunction(scripts.linux, 'localapi_socket_problem'),
+                `localapi_socket_problem ${arg}`,
+              ].join('\n'),
+            ],
+            { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
+          );
+        const r = run(sock);
         expect(r.status, r.stderr).toBe(0);
         expect(r.stdout).toMatch(
           /^\S+ \((owned by uid \d+|mode \d+: writable by group or others)\): someone other than root could change it\n$/,
         );
-        const r2 = spawnSync(
-          'bash',
-          [
-            '-c',
-            [
-              'set -euo pipefail',
-              shellFunction(scripts.linux, 'localapi_socket_problem'),
-              'localapi_socket_problem /etc/hosts',
-            ].join('\n'),
-          ],
-          { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
-        );
+        const r2 = run('/etc/hosts');
         expect(r2.status, r2.stderr).toBe(0);
         expect(r2.stdout).toBe('/etc/hosts is not a socket\n');
+        const r3 = run('/run/keyflap-nonexistent-dir/tailscaled.sock');
+        expect(r3.status, r3.stderr).toBe(0);
+        expect(r3.stdout).toBe('/run/keyflap-nonexistent-dir does not exist\n');
+        const r4 = run('/run/tailscale//tailscaled.sock');
+        expect(r4.status, r4.stderr).toBe(0);
+        expect(r4.stdout).toBe('/run/tailscale//tailscaled.sock: not a canonical path\n');
       });
     });
   });

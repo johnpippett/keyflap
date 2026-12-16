@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tailscaleStatus } from '@aab/sources/testing';
 
-export type FakeLocalApiMode = 'ok' | 'hang' | 'huge' | 'error';
+export type FakeLocalApiMode = 'ok' | 'hang' | 'huge' | 'error' | 'unauthorized';
 
 export interface FakeLocalApiRequest {
   method: string;
@@ -102,6 +102,7 @@ export interface FakeLocalApiSocket {
   status(status: unknown): void;
   set(mode: FakeLocalApiMode): void;
   requests(): FakeLocalApiRequest[];
+  reopen(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -112,29 +113,36 @@ export async function fakeLocalApiSocket(
   const bodies = { serve: JSON.stringify(config), status: JSON.stringify(status) };
   let mode: FakeLocalApiMode = 'ok';
   const seen: FakeLocalApiRequest[] = [];
-  const server = createServer((req, res) => {
-    seen.push({
-      method: req.method ?? '',
-      path: req.url ?? '',
-      authorization: req.headers.authorization,
-      secTailscale: req.headers['sec-tailscale'] as string | undefined,
+  const makeServer = () =>
+    createServer((req, res) => {
+      seen.push({
+        method: req.method ?? '',
+        path: req.url ?? '',
+        authorization: req.headers.authorization,
+        secTailscale: req.headers['sec-tailscale'] as string | undefined,
+      });
+      if (mode === 'hang') return;
+      if (mode === 'unauthorized') {
+        res.writeHead(401).end('unauthorized\n');
+        return;
+      }
+      const route =
+        req.url === ROUTES.serve ? 'serve' : req.url === ROUTES.status ? 'status' : null;
+      if (route === null) {
+        res.writeHead(404).end('not found\n');
+        return;
+      }
+      if (mode === 'error') {
+        res.writeHead(500).end('backend error\n');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(mode === 'huge' ? 'x'.repeat(2 * 1024 * 1024) : bodies[route]);
     });
-    if (mode === 'hang') return;
-    const route = req.url === ROUTES.serve ? 'serve' : req.url === ROUTES.status ? 'status' : null;
-    if (route === null) {
-      res.writeHead(404).end('not found\n');
-      return;
-    }
-    if (mode === 'error') {
-      res.writeHead(500).end('backend error\n');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(mode === 'huge' ? 'x'.repeat(2 * 1024 * 1024) : bodies[route]);
-  });
   const dir = mkdtempSync(join(tmpdir(), 'kf-sock-'));
   const socket = join(dir, 'tailscaled.sock');
-  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  let server: ReturnType<typeof createServer> | null = makeServer();
+  await new Promise<void>((resolve) => server?.listen(socket, resolve));
   return {
     dir,
     socket,
@@ -148,10 +156,18 @@ export async function fakeLocalApiSocket(
       mode = m;
     },
     requests: () => [...seen],
+    reopen: async () => {
+      if (server !== null) return;
+      server = makeServer();
+      await new Promise<void>((resolve) => server?.listen(socket, resolve));
+    },
     close: () =>
       new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
+        if (server === null) return resolve();
+        const cur = server;
+        server = null;
+        cur.closeAllConnections();
+        cur.close(() => resolve());
       }),
   };
 }

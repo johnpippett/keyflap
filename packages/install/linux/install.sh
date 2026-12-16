@@ -106,9 +106,13 @@ tailscale_candidates=(/usr/bin/tailscale /usr/sbin/tailscale /usr/local/bin/tail
 # localapi_socket_problem SOCK: why the signer would refuse to read tailscaled's LocalAPI on SOCK,
 # or nothing. The same rules as the signer's tailscale-localapi.ts.
 localapi_socket_problem() {
-  local s=$1 d cur uid mode
+  local s=$1 d base cur uid mode
   [[ $s == /* ]] || { echo "$s is not an absolute path"; return 0; }
   d=$(dirname -- "$s")
+  base=$(basename -- "$s")
+  [[ $base != . && $base != .. && $s == "${d%/}/$base" ]] ||
+    { echo "$s: not a canonical path"; return 0; }
+  [[ -d $d ]] || { echo "$d does not exist"; return 0; }
   [[ $(readlink -f -- "$d" 2>/dev/null) == "$d" ]] ||
     { echo "$d is a symbolic link (or has one on the way)"; return 0; }
   cur=$d

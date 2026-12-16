@@ -340,7 +340,7 @@ describe('invariant 5 (the approval address): the signer reads the serve setting
     ]);
   });
 
-  it('a missing socket, missing runtime directory, or closed socket means Tailscale is not running', async () => {
+  it('a missing socket, missing runtime directory, or unlinked socket means Tailscale is not running', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kf-sock-down-'));
     expect(await readLocalApiSocketServeConfig(join(dir, 'tailscaled.sock'), SAME_USER)).toEqual({
       kind: 'failed',
@@ -402,11 +402,28 @@ describe('invariant 5 (the approval address): the signer reads the serve setting
     },
   );
 
-  it('a hang, an error answer and an oversized answer over the Unix socket are unreadable', async () => {
+  it.skipIf(isRoot)(
+    'a Unix socket the signer may not connect to reports socketUnreadable',
+    async () => {
+      const f = await fakeSocket();
+      chmodSync(f.socket, 0o000);
+      try {
+        expect(await readLocalApiSocketServeConfig(f.socket, SAME_USER)).toEqual({
+          kind: 'failed',
+          detail: LOCALAPI_DETAIL.socketUnreadable,
+        });
+      } finally {
+        chmodSync(f.socket, 0o600);
+      }
+    },
+  );
+
+  it('a hang, an error answer, a 401 answer, and an oversized answer over the Unix socket are unreadable', async () => {
     const f = await fakeSocket();
-    const cases: ['hang' | 'error' | 'huge', string][] = [
+    const cases: ['hang' | 'error' | 'unauthorized' | 'huge', string][] = [
       ['hang', 'tailscale timed out'],
       ['error', 'tailscale answered 500'],
+      ['unauthorized', 'tailscale answered 401'],
       ['huge', 'output too large'],
     ];
     for (const [mode, detail] of cases) {
@@ -446,12 +463,43 @@ describe('invariant 5 (the approval address): the signer reads the serve setting
         await new Promise((r) => setTimeout(r, 25));
       }
     };
+    const create = async (): Promise<string> => {
+      const cd = clientData('webauthn.create', 'https://example.com');
+      const st = statement({
+        kind: 'webauthn.create',
+        rpId: 'example.com',
+        verifiedOrigin: 'https://example.com',
+        clientDataJSON: cd,
+      });
+      try {
+        await signer.client.createCredential({
+          rpId: 'example.com',
+          userHandle: 'dXNlcg',
+          clientDataJSON: cd,
+          approval: terminal.sign(st),
+        });
+        return 'ok';
+      } catch (err) {
+        return err instanceof SignerDenied ? err.message : `other: ${(err as Error).message}`;
+      }
+    };
 
     expect(await state()).toMatchObject({ kind: 'ok' });
+    expect(await create()).toBe('ok');
+
+    await f.close();
+    expect(await waitKind('paused')).toMatchObject({ detail: LOCALAPI_DETAIL.notRunning });
+    expect(await create()).toBe('approver_address_unverified');
+
+    await f.reopen();
+    expect(await waitKind('ok')).toMatchObject({ kind: 'ok' });
+    expect(await create()).toBe('ok');
+
     f.serve(WRONG);
     expect(await waitKind('latched')).toMatchObject({
       seen: `${HOST}:${PORT} proxies to "http://127.0.0.1:9999"`,
     });
+    expect(await create()).toBe('approver_address_latched');
     const paths = f.requests().map((q) => q.path);
     if (paths.at(-1) === '/localapi/v0/status?peers=false') paths.pop();
     expect(paths.length).toBeGreaterThanOrEqual(4);

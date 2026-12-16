@@ -143,7 +143,9 @@ function sendLocalApi(reqOpts: RequestOptions, o: LocalApiOptions): Promise<Loca
     });
     req.on('response', (res) => {
       const status = res.statusCode ?? 0;
-      if (status === 401 || status === 403) return settle(failed(LOCALAPI_DETAIL.tokenRefused));
+      if (reqOpts.auth !== undefined && (status === 401 || status === 403)) {
+        return settle(failed(LOCALAPI_DETAIL.tokenRefused));
+      }
       if (status !== 200) return settle(failed(`tailscale answered ${status}`));
       const chunks: Buffer[] = [];
       let size = 0;
