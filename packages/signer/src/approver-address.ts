@@ -4,6 +4,8 @@ import {
   LOCALAPI_DETAIL,
   type LocalApiRead,
   readLocalApiServeConfig,
+  readLocalApiSocketServeConfig,
+  readLocalApiSocketStatus,
   readLocalApiStatus,
 } from './tailscale-localapi.ts';
 
@@ -29,7 +31,8 @@ export const DEFAULT_POLL_MS: Readonly<Required<PollMs>> = {
 
 export type ServeReader =
   | { via: 'cli'; bin: string; env?: Record<string, string> }
-  | { via: 'localapi'; dir: string };
+  | { via: 'localapi'; dir: string }
+  | { via: 'localapi'; socket: string };
 
 export interface ApproverAddress {
   origin: string;
@@ -131,11 +134,20 @@ function parseServeReader(v: unknown, bad: (msg: string) => never): ServeReader 
     c.via === 'cli'
       ? ['via', 'bin', 'env']
       : c.via === 'localapi'
-        ? ['via', 'dir']
+        ? ['via', 'dir', 'socket']
         : bad('tailscale.via must be "cli" or "localapi"');
   const stray = Object.keys(c).find((k) => !allowed.includes(k));
   if (stray) bad(`unknown key "tailscale.${stray}"`);
   if (c.via === 'localapi') {
+    if (c.dir !== undefined && c.socket !== undefined) {
+      bad('tailscale.dir and tailscale.socket: one or the other');
+    }
+    if (c.socket !== undefined) {
+      if (typeof c.socket !== 'string' || !c.socket.startsWith('/')) {
+        bad('tailscale.socket must be an absolute path');
+      }
+      return { via: 'localapi', socket: c.socket as string };
+    }
     if (typeof c.dir !== 'string' || !c.dir.startsWith('/')) {
       bad('tailscale.dir must be an absolute path');
     }
@@ -472,6 +484,14 @@ function localApiRead(dir: string, trust: ToolTrust, timeoutMs: number): Tailsca
   };
 }
 
+function localApiSocketRead(socket: string, trust: ToolTrust, timeoutMs: number): TailscaleRead {
+  const o = { checkOwners: trust.mode === 'system', timeoutMs, maxBytes: MAX_OUTPUT };
+  return {
+    serve: async () => fromLocalApi(await readLocalApiSocketServeConfig(socket, o)),
+    status: async () => fromLocalApi(await readLocalApiSocketStatus(socket, o)),
+  };
+}
+
 function serveRead(
   reader: ServeReader | undefined,
   trust: ToolTrust,
@@ -479,8 +499,9 @@ function serveRead(
   log: Log,
 ): TailscaleRead | null {
   if (reader === undefined) return null;
-  return reader.via === 'cli'
-    ? cliRead(reader, trust, timeoutMs, log)
+  if (reader.via === 'cli') return cliRead(reader, trust, timeoutMs, log);
+  return 'socket' in reader
+    ? localApiSocketRead(reader.socket, trust, timeoutMs)
     : localApiRead(reader.dir, trust, timeoutMs);
 }
 

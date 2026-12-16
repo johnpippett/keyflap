@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -152,6 +153,128 @@ describe('install.sh hands the signer a root-only tailscale to watch the approve
       });
     });
   }
+
+  describe('Linux: with a root-owned tailscaled.sock the signer reads LocalAPI over the Unix socket', () => {
+    async function withSocket(fn: (sock: string, dir: string) => void): Promise<void> {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-ts-sock-'));
+      const sock = join(dir, 'tailscaled.sock');
+      const server = createServer();
+      await new Promise<void>((resolve) => server.listen(sock, resolve));
+      try {
+        fn(sock, dir);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+
+    function chooseLinuxSocket(
+      m: Machine,
+      o: {
+        origin?: string;
+        bin?: string;
+        socket?: string;
+        defaultSocket?: string;
+        rootOnly?: string[];
+      } = {},
+    ): { bin: string; socket: string; problems: string[] } {
+      const origin = o.origin ?? 'https://box.tail1.ts.net:8766';
+      const code = [
+        'set -euo pipefail',
+        ...['pick_tool', 'choose_tailscale'].map((n) => shellFunction(scripts.linux, n)),
+        'tool_problem() { case " $ROOT_ONLY " in *" $1 "*) ;; *) if [[ -e $1 ]]; then echo "$1 is owned by uid 501, not root"; else echo "$1 does not exist"; fi ;; esac; }',
+        'localapi_socket_problem() { case " $ROOT_ONLY " in *" $1 "*) ;; *) echo "$1 (owned by uid 501): someone other than root could change it" ;; esac; }',
+        'problem() { echo "PROBLEM: $*"; }',
+        `prefix=${m.root}/opt/keyflap`,
+        `tailscale_candidates=(${m.candidates.join(' ')})`,
+        `tailscale_socket_default=${o.defaultSocket ?? ''}`,
+        `origin=${origin}`,
+        `origin_host=${new URL(origin).hostname}`,
+        'tailscale_bin=$GIVEN_BIN',
+        'tailscale_socket=$GIVEN_SOCKET',
+        'choose_tailscale',
+        'echo "bin=$tailscale_bin"',
+        'echo "socket=$tailscale_socket"',
+      ].join('\n');
+      const r = spawnSync('bash', ['-c', code], {
+        encoding: 'utf8',
+        env: {
+          PATH: '/usr/bin:/bin',
+          ROOT_ONLY: (o.rootOnly ?? []).join(' '),
+          GIVEN_BIN: o.bin ?? '',
+          GIVEN_SOCKET: o.socket ?? '',
+        },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const lines = r.stdout.split(/\n(?=bin=|socket=|PROBLEM: )/);
+      const value = (k: string) =>
+        (lines.find((l) => l.startsWith(`${k}=`)) ?? '').slice(k.length + 1).trim();
+      return {
+        bin: value('bin'),
+        socket: value('socket'),
+        problems: lines.filter((l) => l.startsWith('PROBLEM: ')).map((l) => l.slice(9).trim()),
+      };
+    }
+
+    it('names --tailscale-socket in usage, parses it, and passes it to install-config', () => {
+      const text = scripts.linux;
+      expect(text).toContain('tailscale_socket_default=/run/tailscale/tailscaled.sock');
+      expect(text).toContain('--tailscale-socket PATH');
+      expect(text).toMatch(/--tailscale-socket\) tailscale_socket=\$\{2:\?\}; shift 2 ;;/);
+      expect(text).toMatch(/cfg_args\+=\(--tailscale-socket "\$tailscale_socket"\)/);
+    });
+
+    it('prefers the default LocalAPI socket over the CLI when root-only, and lets --tailscale-bin override it', async () => {
+      await withSocket((sock) => {
+        const m = machine();
+        const usrBin = m.file(m.candidates[0]);
+        expect(chooseLinuxSocket(m, { defaultSocket: sock, rootOnly: [sock, usrBin] })).toEqual({
+          bin: '',
+          socket: sock,
+          problems: [],
+        });
+        expect(
+          chooseLinuxSocket(m, { bin: usrBin, defaultSocket: sock, rootOnly: [sock, usrBin] }),
+        ).toEqual({ bin: usrBin, socket: '', problems: [] });
+        expect(
+          chooseLinuxSocket(m, { bin: usrBin, socket: sock, rootOnly: [sock, usrBin] }).problems,
+        ).toEqual(['pass --tailscale-bin or --tailscale-socket, not both']);
+      });
+    });
+
+    it('localapi_socket_problem refuses a non-socket file or user-owned socket', async () => {
+      await withSocket((sock, dir) => {
+        const notSocket = join(dir, 'plain');
+        writeFileSync(notSocket, 'hi');
+        const code = [
+          'set -euo pipefail',
+          shellFunction(scripts.linux, 'localapi_socket_problem'),
+          `localapi_socket_problem ${sock}`,
+        ].join('\n');
+        const r = spawnSync('bash', ['-c', code], {
+          encoding: 'utf8',
+          env: { PATH: '/usr/bin:/bin' },
+        });
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toMatch(
+          /^\S+ \((owned by uid \d+|mode \d+: writable by group or others)\): someone other than root could change it\n$/,
+        );
+        const r2 = spawnSync(
+          'bash',
+          [
+            '-c',
+            [
+              'set -euo pipefail',
+              shellFunction(scripts.linux, 'localapi_socket_problem'),
+              'localapi_socket_problem /etc/hosts',
+            ].join('\n'),
+          ],
+          { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
+        );
+        expect(r2.status, r2.stderr).toBe(0);
+        expect(r2.stdout).toBe('/etc/hosts is not a socket\n');
+      });
+    });
+  });
 
   describe('macOS: with the standalone Tailscale app the signer reads its tailscaled over loopback', () => {
     it('chooses the LocalAPI when the port link is there, ahead of any root-only tailscale', () => {

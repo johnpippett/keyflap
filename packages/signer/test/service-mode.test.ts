@@ -10,7 +10,7 @@ import { adminCall } from '../src/admin-wire.ts';
 import type { AddressState } from '../src/approver-address.ts';
 import { connectSigner, SignerDenied } from '../src/client.ts';
 import { servicePlatform } from '../src/platform.ts';
-import { fakeLocalApi } from './fake-localapi.ts';
+import { fakeLocalApi, fakeLocalApiSocket } from './fake-localapi.ts';
 import { tmpDir } from './helpers.ts';
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -233,6 +233,35 @@ describe.runIf(servicePlatform() !== null)('signer service mode (S2/S3)', () => 
               origin: 'http://approver.localhost:8766',
               target: 'http://127.0.0.1:8766',
               tailscale: { via: 'localapi', dir: api.dir },
+            },
+          },
+        });
+        await startService(s);
+        const status = await adminCall<{ address: AddressState }>(s.adminPath, 'status');
+        expect(status.address).toMatchObject({
+          kind: 'paused',
+          detail: expect.stringMatching(/^tailscale is not trusted: .*(not root|writable by)/),
+        });
+        expect(api.requests()).toEqual([]);
+      } finally {
+        await api.close();
+      }
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    'reading through the LocalAPI Unix socket, the socket and its directory must be root-only too, or nothing is read',
+    async () => {
+      const api = await fakeLocalApiSocket(
+        serveConfig({ host: 'approver.localhost', port: 8766, target: 'http://127.0.0.1:8766' }),
+      );
+      try {
+        const s = setup({
+          configExtra: {
+            approverAddress: {
+              origin: 'http://approver.localhost:8766',
+              target: 'http://127.0.0.1:8766',
+              tailscale: { via: 'localapi', socket: api.socket },
             },
           },
         });

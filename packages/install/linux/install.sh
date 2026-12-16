@@ -100,13 +100,53 @@ pick_tool() {
   done
 }
 
+tailscale_socket_default=/run/tailscale/tailscaled.sock
 tailscale_candidates=(/usr/bin/tailscale /usr/sbin/tailscale /usr/local/bin/tailscale)
 
-# choose_tailscale: sets tailscale_bin to the tailscale the signer will run (never from a user's
-# PATH or home); reports what stands in the way through problem.
+# localapi_socket_problem SOCK: why the signer would refuse to read tailscaled's LocalAPI on SOCK,
+# or nothing. The same rules as the signer's tailscale-localapi.ts.
+localapi_socket_problem() {
+  local s=$1 d cur uid mode
+  [[ $s == /* ]] || { echo "$s is not an absolute path"; return 0; }
+  d=$(dirname -- "$s")
+  [[ $(readlink -f -- "$d" 2>/dev/null) == "$d" ]] ||
+    { echo "$d is a symbolic link (or has one on the way)"; return 0; }
+  cur=$d
+  while :; do
+    read -r uid mode < <(stat -c '%u %a' -- "$cur")
+    if [[ $uid != 0 ]]; then echo "$cur (owned by uid $uid): someone other than root could change it"; return 0; fi
+    if (( (8#$mode & 8#022) != 0 )); then echo "$cur (mode $mode: writable by group or others): someone other than root could change it"; return 0; fi
+    [[ $cur == / ]] && break
+    cur=$(dirname -- "$cur")
+  done
+  [[ ! -L $s && -S $s ]] || { echo "$s is not a socket"; return 0; }
+  [[ $(stat -c %u -- "$s") == 0 ]] || { echo "$s is not owned by root"; return 0; }
+}
+
+# choose_tailscale: sets tailscale_socket to tailscaled's LocalAPI socket or tailscale_bin to the
+# tailscale CLI the signer will run (never from a user's PATH or home); reports what stands in the
+# way through problem.
 choose_tailscale() {
-  [[ -n $tailscale_bin || $origin_host == *.ts.net ]] || return 0
+  tailscale_socket=${tailscale_socket:-}
+  [[ -n $tailscale_bin || -n $tailscale_socket || $origin_host == *.ts.net ]] || return 0
   local bad
+  if [[ -n $tailscale_bin && -n $tailscale_socket ]]; then
+    problem "pass --tailscale-bin or --tailscale-socket, not both"
+    return 0
+  fi
+  if [[ -n $tailscale_socket ]]; then
+    bad=$(localapi_socket_problem "$tailscale_socket")
+    [[ -z $bad ]] || problem "the signer would refuse to read Tailscale's setting: $bad.
+    Start Tailscale as root, or pass --tailscale-bin PATH"
+    return 0
+  fi
+  if [[ -z $tailscale_bin && -n ${tailscale_socket_default:-} && -S $tailscale_socket_default ]]; then
+    bad=$(localapi_socket_problem "$tailscale_socket_default")
+    if [[ -z $bad ]]; then
+      tailscale_socket=$tailscale_socket_default
+      return 0
+    fi
+  fi
   if [[ -z $tailscale_bin ]]; then
     pick_tool tailscale "${tailscale_candidates[@]}"
     tailscale_bin=$picked
@@ -158,8 +198,9 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             `tailscale serve`); held by systemd for the approver page
   --tailscale-bin PATH      the tailscale CLI the signer runs (`tailscale serve status`) to check
                             that the approver origin still points at the approver listener; it
-                            must be root-only. Default when the origin is a *.ts.net name: the
-                            first of /usr/bin, /usr/sbin or /usr/local/bin that is root-only
+                            must be root-only. Overrides the default LocalAPI socket
+  --tailscale-socket PATH   tailscaled's root-owned LocalAPI Unix socket (default:
+                            /run/tailscale/tailscaled.sock when present for a *.ts.net origin)
   --tls-cert FILE --tls-key FILE
                             serve the approver page with this certificate instead
   --apns-key FILE --apns-key-id ID --apns-team-id ID --apns-bundle-id ID
@@ -202,7 +243,7 @@ EOF
 bundle='' user=${SUDO_USER:-} origin='' listen='' tls_cert='' tls_key='' mcp_port=''
 apns_key='' apns_key_id='' apns_team_id='' apns_bundle_id='' apns_sandbox=0 apns_generic=0
 high_risk=() password_source='' no_password_source=0 pp_vault='' pp_vault_set=0 pp_bin='' xvfb='' headless=0
-op_vault='' op_vault_set=0 op_bin='' op_token_file='' tailscale_bin=''
+op_vault='' op_vault_set=0 op_bin='' op_token_file='' tailscale_bin='' tailscale_socket=''
 node_tarball='' node_dir='' browsers_dir='' start=1 ephemeral=0 default_deny=0
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -227,6 +268,7 @@ while [[ $# -gt 0 ]]; do
     --op-bin) op_bin=${2:?}; shift 2 ;;
     --op-token-file) op_token_file=${2:?}; shift 2 ;;
     --tailscale-bin) tailscale_bin=${2:?}; shift 2 ;;
+    --tailscale-socket) tailscale_socket=${2:?}; shift 2 ;;
     --xvfb)
       if [[ $# -gt 1 && $2 == /* ]]; then xvfb=$2; shift 2; else xvfb=auto; shift; fi ;;
     --headless) headless=1; shift ;;
@@ -735,6 +777,7 @@ if [[ -n $op_bin ]]; then
   [[ $op_vault_set -eq 1 ]] && cfg_args+=(--1password-vault "$op_vault")
 fi
 [[ -n $tailscale_bin ]] && cfg_args+=(--tailscale-bin "$tailscale_bin")
+[[ -n $tailscale_socket ]] && cfg_args+=(--tailscale-socket "$tailscale_socket")
 [[ -n $xvfb ]] && cfg_args+=(--xvfb "$xvfb")
 [[ $ephemeral -eq 1 ]] && cfg_args+=(--ephemeral-browser)
 [[ $default_deny -eq 1 ]] && cfg_args+=(--default-deny)

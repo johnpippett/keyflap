@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { TAILSCALE_TOOL } from '@aab/signer/approver-address';
-import { localApiDirProblem } from '@aab/signer/tailscale-localapi';
+import { localApiDirProblem, localApiSocketProblem } from '@aab/signer/tailscale-localapi';
 import { checkTool, isSha256, OP_TOOL, PASS_CLI_TOOL, type ToolSpec } from '@aab/sources';
 import {
   buildServiceConfigs,
@@ -56,6 +56,16 @@ function rootOnlyDir(dir: string): string {
   return dir;
 }
 
+function rootOnlySocket(socket: string): string {
+  const bad = localApiSocketProblem(socket);
+  if (bad !== null) {
+    throw new Error(
+      `${bad}\n  fix: the signer reads Tailscale's setting only from a root-owned socket in a directory nobody but root can change`,
+    );
+  }
+  return socket;
+}
+
 function writeAtomic(path: string, text: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, text, { mode: 0o644, flag: 'wx' });
@@ -106,6 +116,7 @@ export function installConfig(
       '1password-vault': { type: 'string' },
       'tailscale-bin': { type: 'string' },
       'tailscale-localapi': { type: 'string' },
+      'tailscale-socket': { type: 'string' },
       xvfb: { type: 'string' },
       'xvfb-display': { type: 'string' },
       'ephemeral-browser': { type: 'boolean' },
@@ -182,6 +193,9 @@ export function installConfig(
       : {}),
     ...(values['tailscale-localapi']
       ? { tailscaleLocalApi: rootOnlyDir(values['tailscale-localapi']) }
+      : {}),
+    ...(values['tailscale-socket']
+      ? { tailscaleSocket: rootOnlySocket(values['tailscale-socket']) }
       : {}),
   };
   const corePath = join(outDir, 'core.json');
