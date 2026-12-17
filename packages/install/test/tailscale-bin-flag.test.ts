@@ -1,5 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,7 +163,7 @@ describe('install.sh hands the signer a root-only tailscale to watch the approve
 
   describe('Linux: with a root-owned tailscaled.sock the signer reads LocalAPI over the Unix socket', () => {
     async function withSocket(fn: (sock: string, dir: string) => void): Promise<void> {
-      const dir = mkdtempSync(join(tmpdir(), 'kf-ts-sock-'));
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kf-ts-sock-')));
       const sock = join(dir, 'tailscaled.sock');
       const server = createServer();
       await new Promise<void>((resolve) => server.listen(sock, resolve));
@@ -242,7 +249,16 @@ describe('install.sh hands the signer a root-only tailscale to watch the approve
     });
 
     it('localapi_socket_problem refuses a non-socket file, missing dir, non-canonical path, or user-owned socket', async () => {
-      await withSocket((sock) => {
+      await withSocket((sock, dir) => {
+        const bin = join(dir, 'bin');
+        mkdirSync(bin);
+        if (process.platform === 'darwin') {
+          writeFileSync(
+            join(bin, 'stat'),
+            '#!/bin/sh\n[ "$1" = -c ] || exit 2\nfmt=$(printf %s "$2" | sed "s/%a/%Lp/")\nshift 2\n[ "$1" = -- ] && shift\nexec /usr/bin/stat -f "$fmt" "$1"\n',
+            { mode: 0o755 },
+          );
+        }
         const run = (arg: string) =>
           spawnSync(
             'bash',
@@ -254,16 +270,17 @@ describe('install.sh hands the signer a root-only tailscale to watch the approve
                 `localapi_socket_problem ${arg}`,
               ].join('\n'),
             ],
-            { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
+            { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` } },
           );
         const r = run(sock);
         expect(r.status, r.stderr).toBe(0);
         expect(r.stdout).toMatch(
           /^\S+ \((owned by uid \d+|mode \d+: writable by group or others)\): someone other than root could change it\n$/,
         );
-        const r2 = run('/etc/hosts');
+        const hosts = realpathSync('/etc/hosts');
+        const r2 = run(hosts);
         expect(r2.status, r2.stderr).toBe(0);
-        expect(r2.stdout).toBe('/etc/hosts is not a socket\n');
+        expect(r2.stdout).toBe(`${hosts} is not a socket\n`);
         const r3 = run('/run/keyflap-nonexistent-dir/tailscaled.sock');
         expect(r3.status, r3.stderr).toBe(0);
         expect(r3.stdout).toBe('/run/keyflap-nonexistent-dir does not exist\n');
