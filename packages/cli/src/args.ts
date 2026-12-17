@@ -116,6 +116,8 @@ export type Command =
   | { kind: 'policy-list'; dataDir: string; agent: string | null; json: boolean }
   | { kind: 'policy-remove'; dataDir: string; site: string; agent: string | null }
   | { kind: 'status'; dataDir: string; json: boolean }
+  | { kind: 'pause'; dataDir: string; json: boolean }
+  | { kind: 'resume'; dataDir: string; json: boolean }
   | { kind: 'audit-verify'; dataDir: string }
   | { kind: 'audit-tail'; dataDir: string; limit: number; json: boolean }
   | { kind: 'sessions-list'; dataDir: string; agent: string | null; json: boolean }
@@ -263,7 +265,13 @@ export const USAGE = `usage: keyflap <command> [options]
   keyflap policy remove <site> [--agent ID] [--data-dir DIR]
 
   keyflap status [--json] [--data-dir DIR]
-      Agents, credentials, policy rules, the audit chain check and the last entries.
+      Agents, credentials, policy rules, pause state, the audit chain check and the last entries.
+  keyflap pause [--json] [--data-dir DIR]
+      Emergency kill switch: set a persistent signer-enforced pause latch (survives restarts),
+      clear all allow-for grants, cancel pending approvals and live handoffs, wipe all live and
+      saved browser sessions, and log broker.paused. Paired phones, policies and passkeys stay intact.
+  keyflap resume [--json] [--data-dir DIR]
+      Clear the pause latch and log broker.resumed. Every site requires a fresh approval.
   keyflap audit verify [--data-dir DIR]           (exit 1 if the hash chain is broken)
   keyflap audit tail [--limit N] [--json] [--data-dir DIR]
 
@@ -309,7 +317,7 @@ export const USAGE = `usage: keyflap <command> [options]
 
 Service mode (installed with ${MANAGER.installer}; the \`keyflap\` on PATH):
 the broker runs as its own users under ${MANAGER.kind}, and admin commands (agent, password,
-approver, policy, sessions, status, audit) go to the root-only admin sockets: run them with sudo. \`keyflap daemon\` and
+approver, policy, sessions, pause, resume, status, audit) go to the root-only admin sockets: run them with sudo. \`keyflap daemon\` and
 --data-dir are dev-mode only. Details: docs/integrations/service-mode.md.
 `;
 
@@ -1026,6 +1034,14 @@ export function parseCli(argv: readonly string[]): Command {
       mcpPort: port(values['mcp-port'] as string | undefined, false),
       unprotected: values.unprotected === true,
       ...(values.host !== undefined ? { host: agentHost(values.host) } : {}),
+    };
+  }
+  if (cmd === 'pause' || cmd === 'resume') {
+    const { values } = parse(rest, { ...dataDirOption, json: { type: 'boolean' } }, 0);
+    return {
+      kind: cmd,
+      dataDir: dataDir(values['data-dir'] as string | undefined),
+      json: values.json === true,
     };
   }
   if (cmd === 'doctor') {

@@ -17,9 +17,11 @@ import {
   type DaemonOptions,
   type IntentGuardConfig,
   onePasswordEnv,
+  pauseCore,
   startDaemon,
 } from '@aab/core';
 import { startMcpHttpServer } from '@aab/mcp';
+import { AdminOps, startAdminServer } from '@aab/signer/admin-wire';
 import type { AddressState } from '@aab/signer/approver-address';
 import { unixSocketPathProblem } from '@aab/signer/platform';
 import { addressWords, devAddressFixes, devApproverAddress } from './approver-address.ts';
@@ -27,6 +29,7 @@ import type { PasswordSourceCli, PhoneApproverCli } from './args.ts';
 import { devIntentGuard } from './guard.ts';
 import { hasKeyFile, KeyFileError, unlockFromKeyFile } from './key-file.ts';
 import { type HiddenInput, readHiddenLine } from './passphrase.ts';
+import { devAdminSocketPath } from './pause.ts';
 import { realSystem, type System } from './setup/system.ts';
 import { isSimpleMode, PROTECTS_LESS, simpleStopHint } from './simple-install.ts';
 
@@ -121,6 +124,7 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
   for (const [name, what] of [
     ['intent.sock', 'intent socket'],
     ['signer.sock', 'signer socket'],
+    ['admin.sock', 'admin socket'],
   ] as const) {
     const problem = unixSocketPathProblem(join(opts.dataDir, 'run', name), what);
     if (problem) throw new DaemonStartError(problem);
@@ -238,8 +242,35 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
       await offerPairing(approver, daemon, phone, opts.dataDir);
     }
   }
-  const stop = () => {
+  const devOps = new AdminOps();
+  devOps.register('broker.pause_status', () => daemon.signer.client.pauseStatus());
+  devOps.register('broker.pause', async () => {
+    const s = await daemon.signer.client.pause();
+    const core = await pauseCore(daemon, {
+      via: 'cli',
+      pausedAt: s.pausedAt,
+      grantsCleared: s.grantsCleared,
+      onPause: () => phoneRef.current?.cancelAll('broker_paused'),
+    });
+    return {
+      paused: true,
+      pausedAt: s.pausedAt,
+      alreadyPaused: s.alreadyPaused,
+      ...core,
+    };
+  });
+  devOps.register('broker.resume', async () => {
+    const s = await daemon.signer.client.resume();
+    daemon.broker.audit.append('broker.resumed', { via: 'cli', wasPaused: s.wasPaused });
+    return { paused: false, wasPaused: s.wasPaused };
+  });
+  const devAdmin = await startAdminServer({
+    listen: { path: devAdminSocketPath(opts.dataDir) },
+    ops: devOps,
+  });
+  const stop = async () => {
     addressSync?.stop();
+    await new Promise<void>((r) => devAdmin.close(() => r()));
     return daemon.stop();
   };
   const simple = hasKeyFile(opts.dataDir);
@@ -283,6 +314,14 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
   );
   if (daemon.intentGuard) {
     log(`  ${label('intent guard: ')} ${daemon.intentGuard.mode}`);
+  }
+  const pauseState = await daemon.signer.client.pauseStatus().catch(() => null);
+  if (pauseState?.paused) {
+    log(
+      `  ${label('state:        ')} ${st.bad(
+        `PAUSED${pauseState.pausedAt !== null ? ` (since ${new Date(pauseState.pausedAt).toISOString()})` : ''} — run \`keyflap resume\` to resume`,
+      )}`,
+    );
   }
   log(st.dim(simple ? simpleStopHint(process.getuid?.() ?? -1, homedir()) : 'Ctrl-C to stop.'));
   return { ...daemon, stop };

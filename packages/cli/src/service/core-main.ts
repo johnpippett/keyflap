@@ -178,9 +178,14 @@ export async function runCoreService(
   registerCoreAdminOps(ops, daemon, {
     intentSocketPath: cfg.intentSocket,
     passwordSource: cfg.passwordSource?.kind ?? null,
+    onPause: () => phone.cancelAll('broker_paused'),
   });
   registerCliAdminOps(ops, daemon.db, cfg.dataDir);
   ops.register('approver.pair', async () => {
+    const ps = await daemon.signer.client.pauseStatus();
+    if (ps.paused) {
+      throw new AdminError('broker is paused; run `sudo keyflap resume` first');
+    }
     await addressSync.refresh();
     try {
       const url = phone.startPairing();
@@ -230,6 +235,12 @@ export async function runCoreService(
   );
   if (daemon.intentGuard) {
     log(`  intent guard:  ${daemon.intentGuard.mode}`);
+  }
+  const pauseState = await daemon.signer.client.pauseStatus().catch(() => null);
+  if (pauseState?.paused) {
+    log(
+      `  state:         PAUSED${pauseState.pausedAt !== null ? ` (since ${new Date(pauseState.pausedAt).toISOString()})` : ''} (run \`sudo keyflap resume\` to resume)`,
+    );
   }
   if (address.kind === 'latched' || address.kind === 'paused') {
     log(`  ${addressSummary(address).text}`);

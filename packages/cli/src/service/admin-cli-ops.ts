@@ -74,9 +74,17 @@ export function registerCliAdminOps(ops: AdminOps, db: DatabaseSync, dataDir: st
       sessionsList({ dataDir, db, agent: optStr(p, 'agent'), json: p.json === true }, out),
     ).text,
   }));
-  ops.register('status.report', (p) => ({
-    text: printed((out) => status({ dataDir, db, json: p.json === true }, out)).text,
-  }));
+  ops.register('status.report', (p) => {
+    const pause =
+      typeof p.paused === 'boolean'
+        ? { paused: p.paused, pausedAt: typeof p.pausedAt === 'number' ? p.pausedAt : null }
+        : undefined;
+    return {
+      text: printed((out) =>
+        status({ dataDir, db, json: p.json === true, pause, omitStateLine: true }, out),
+      ).text,
+    };
+  });
   ops.register('audit.verify', () => {
     const r = printed((out) => auditVerify({ dataDir, db }, out));
     return { text: r.text, intact: r.result };

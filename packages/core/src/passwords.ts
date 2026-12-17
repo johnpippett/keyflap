@@ -129,7 +129,7 @@ export async function withItemSigner<T>(
   dataDir: string,
   passphrase: string,
   fn: (signer: SignerClient) => Promise<T>,
-  opts: { approverAdmin?: boolean; approverAddress?: ApproverAddress } = {},
+  opts: { approverAdmin?: boolean; pauseAdmin?: boolean; approverAddress?: ApproverAddress } = {},
 ): Promise<T> {
   mkdirSync(join(dataDir, 'signer'), { recursive: true, mode: 0o700 });
   let spawned: Awaited<ReturnType<typeof spawnSigner>>;
@@ -140,6 +140,7 @@ export async function withItemSigner<T>(
       passphrase,
       trustedApproverKeys: {},
       approverAdmin: opts.approverAdmin === true,
+      pauseAdmin: opts.pauseAdmin === true,
       ...(opts.approverAddress ? { approverAddress: opts.approverAddress } : {}),
       onLog: (l) => log.push(l),
     });

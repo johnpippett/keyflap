@@ -35,6 +35,7 @@ interface StoreContents {
   nativeApprovers?: Record<string, NativeApproverKey>;
   phoneLatched?: boolean;
   addressTrip?: AddressTrip;
+  paused?: { at: number };
   stateKeys?: { browser?: string };
 }
 
@@ -241,6 +242,23 @@ export class KeyStore {
     delete this.contents.addressTrip;
     if (this.approverCount === 0) this.contents.phoneLatched = false;
     this.flush();
+  }
+
+  get paused(): { at: number } | undefined {
+    const p = this.contents.paused;
+    return p ? { at: p.at } : undefined;
+  }
+
+  setPaused(at: number): void {
+    this.contents.paused = { at };
+    this.flush();
+  }
+
+  clearPaused(): boolean {
+    if (this.contents.paused === undefined) return false;
+    delete this.contents.paused;
+    this.flush();
+    return true;
   }
 
   setApproverSignCount(credentialId: string, signCount: number): void {

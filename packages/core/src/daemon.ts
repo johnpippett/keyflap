@@ -324,6 +324,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       ...(opts.browserState?.fullSaveMs ? { fullSaveMs: opts.browserState.fullSaveMs } : {}),
     });
     teardown.push(() => sessions.closeAll());
+    const initialPause = await signer.client.pauseStatus().catch(() => null);
+    if (initialPause?.paused) {
+      for (const a of registry.list()) {
+        if (a.revokedAt === null) {
+          await sessions.clearAgent(a.id, 'admin').catch(() => {});
+        }
+      }
+    }
     registry.onRevoke((id) => {
       optins.forgetAgent(id);
       void sessions.discard(id, 'revoked');
@@ -344,6 +352,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
       intents: broker.intents,
       policy: broker.policy,
       approvalPending: (id) => broker.approvalPending(id),
+      isPaused: async () => (await broker.isPaused()).paused,
       audit: (e, f) => audit(e, f),
       signIn: {
         offer: (agent, at) => broker.handoffSignInOffer(agent, at),
@@ -482,6 +491,7 @@ function spawnDevSigner(opts: DaemonOptions, passphrase: string): Promise<Signer
     passphrase,
     trustedApproverKeys: opts.trustedApproverKeys,
     highRiskDomains: opts.highRiskDomains ?? [],
+    pauseAdmin: true,
     ...(opts.onSignerLog ? { onLog: opts.onSignerLog } : {}),
     ...(opts.passwordSource ? { sources: devSources(opts.passwordSource) } : {}),
     ...(opts.approverAddress ? { approverAddress: opts.approverAddress } : {}),

@@ -4581,3 +4581,25 @@ DECISIONS.md, which is private and not on the dev machine.)
   instead, main allocates the next higher unused version that preserves the required bump.
   A real race (a tag pushed to origin after checkout) still fails closed at
   `git push origin refs/tags/$tag` (no `--force`), before `gh workflow run` executes.
+
+## Emergency kill switch: `keyflap pause` and `keyflap resume` (2026-12-16)
+
+- **Signer-enforced persistent latch.** `KeyStore` persists `paused: { at }` inside the encrypted
+  keystore (`keys.enc.json`), so pausing survives core restarts, signer restarts, and reboots
+  while keeping paired phones, policies, agents, password sources, and passkeys intact.
+  `SignerHandler` checks `requireNotPaused()` fail-closed in `verify()`, `addApprover()`, and
+  `addNativeApprover()`, refusing signing, password/TOTP release, handoff grants, and approver
+  pairing with `broker_paused`. Pausing also clears all active signer `allow-for` grants and
+  fill-assertion counters.
+- **Root-only in service mode.** `runSignerService` keeps `pauseAdmin` off, so the core-to-signer
+  channel (`signer.sock`) can read `pause_status` but cannot call `pause` or `resume`
+  (`admin_required`). `sudo keyflap pause` and `sudo keyflap resume` talk to the root-only
+  `signer-admin.sock` first (`broker.pause` / `broker.resume`), then notify `admin.sock` on core
+  to cancel pending approval cards, end open live handoffs, clear core-side grants, wipe all live
+  and saved browser sessions, and record `broker.paused` / `broker.resumed` in the hash-chained
+  audit log. Even if `keyflap-core` is down, the signer latch still takes effect.
+- **Core fail-closed & dev mode.** `Broker` and `HandoffManager` query `signer.pauseStatus()`
+  before prompting or opening a handoff and fail closed (`broker_paused` / `signer_unreachable`).
+  Dev-mode `keyflap daemon --unprotected` exposes a same-user `run/admin.sock` for live
+  `keyflap pause`, `keyflap resume`, and `keyflap status`; when stopped, `keyflap pause` /
+  `resume` fall back to `withItemSigner` (`pauseAdmin: true`) and queued session clears.

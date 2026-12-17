@@ -1,4 +1,9 @@
-export { type CoreAdminInfo, registerCoreAdminOps } from './admin-ops.ts';
+export {
+  type CoreAdminInfo,
+  type CorePauseResult,
+  pauseCore,
+  registerCoreAdminOps,
+} from './admin-ops.ts';
 export {
   AgentPort,
   type AgentPortOptions,

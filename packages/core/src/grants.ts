@@ -108,6 +108,12 @@ export class GrantBook {
     for (const [id, g] of this.grants) if (g.agentId === agentId) this.grants.delete(id);
   }
 
+  clear(): number {
+    const n = this.grants.size;
+    this.grants.clear();
+    return n;
+  }
+
   size(): number {
     return this.grants.size;
   }
