@@ -262,10 +262,21 @@ describe('swipe approval cards on the phone page', () => {
       card.locator('.face').evaluate((el) => el.classList.contains('dragging'));
     expect(await dragging()).toBe(true);
 
-    await card.locator('.face').evaluate((el) => {
-      for (const id of [1, 2, 3]) if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
+    const released = await card.locator('.face').evaluate((el) => {
+      for (const a of el.getAnimations({ subtree: true })) a.finish();
+      let count = 0;
+      for (const id of [1, 2, 3]) {
+        if (el.hasPointerCapture(id)) {
+          el.releasePointerCapture(id);
+          count++;
+        }
+      }
+      return count;
     });
+    expect(released).toBeGreaterThan(0);
 
+    const flushPendingPointerCapture = () => page.mouse.move(g.x + g.width * 0.6 + 1, g.y);
+    await flushPendingPointerCapture();
     await expect.poll(dragging, { timeout: 5_000 }).toBe(false);
     await page.mouse.move(g.x - g.width * 0.6, g.y, { steps: 6 });
     await page.mouse.up();
