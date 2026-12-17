@@ -57,12 +57,15 @@ performs the sign-in. Secrets never enter the agent's process or context.
    or the page.
 4. **You approve with biometrics.** Face ID, Touch ID, fingerprint, or device PIN signs the exact
    approval statement (WebAuthn in the web approver, or a Secure Enclave P-256 key on iOS).
-5. **The isolated signer verifies and signs in.** `keyflap-signer` runs in a separate OS user with
-   zero third-party npm dependencies. It verifies your phone's signature itself, checks origin and
-   policy rules, and either signs the passkey assertion or fills the password and 6-digit TOTP.
-6. **The website signs in; the agent gets status only.** The agent receives **signed in** or
-   **denied**, never the secret. If you enable the opt-in ONNX intent guard, Keyflap continues
-   watching page snapshots and agent actions after sign-in.
+5. **The isolated signer verifies and releases.** `keyflap-signer` runs in a separate OS user with
+   zero third-party npm dependencies and talks only to the broker over an authenticated Unix socket.
+   The broker relays your phone's signed statement to `keyflap-signer`, which verifies the signature
+   itself, checks origin and policy rules, and returns the signed passkey assertion or releases the
+   password and 6-digit TOTP only to the broker's fill routine.
+6. **The managed browser signs in; the agent gets status only.** Keyflap's managed browser submits
+   the passkey assertion or fills the password and TOTP into the verified HTTPS website. The agent
+   receives **signed in** or **denied**, never the secret. If you enable the opt-in ONNX intent
+   guard, Keyflap continues watching page snapshots and agent actions after sign-in.
 
 Keyflap fails closed: any error, timeout, or missing user request is a denial.
 
@@ -109,8 +112,9 @@ Every security invariant is fixed and backed by automated tests:
   downgrades; MCP locators and web clock checks are hardened.
 - **No forging key on the broker.** In phone mode, the signer verifies the phone's WebAuthn or iOS
   Secure Enclave P-256 signature directly. Local terminal and test approvers sign with post-quantum
-  **ML-DSA-65** (NIST FIPS 204). Grants are single-use and origin-bound, and the iOS app enforces
-  `.pair` checks and refuses HTTP 3xx redirects.
+  **ML-DSA-65** (NIST FIPS 204). Handoff grants are single-use, allow-for grants are time- and
+  origin-bound (and never permitted on high-risk sites), and the iOS app enforces `.pair` checks
+  and refuses HTTP 3xx redirects.
 - **Verified, attested releases.** Releases build and publish automatically on merge with
   `SHA256SUMS`, pinned hashes in `install-keyflap.sh`, and GitHub **Sigstore build attestations**
   (`gh attestation verify`). Service installers stage Chrome and guard models under root-owned
@@ -155,11 +159,13 @@ without `sudo`. It offers less isolation: an agent running as you can read Keyfl
 
 ### Try a demo
 
-**Intent guard demo (no containers).** From a clone of this repository, run the local Demo Bank
-prompt-injection demo to see Head A tag an injected page notice and Head B block an off-intent wire
-transfer while allowing a balance check:
+**Intent guard demo (no containers).** From a clone of this repository, install the verified ONNX
+model once (or pass `--model-dir DIR`), then run the local Demo Bank prompt-injection demo to see
+Head A tag an injected page notice and Head B block an off-intent wire transfer while allowing a
+balance check (see [demo/README.md](demo/README.md#intent-guard-demo-no-container-no-approvals)):
 
 ```sh
+pnpm keyflap guard install
 pnpm demo:guard
 ```
 
@@ -217,7 +223,8 @@ Keyflap is early alpha. Plans can change, but no step will weaken a
   or Linux `xtool`.
 - **Browser, origin, and cryptographic hardening.** Shared SSRF egress blocking, strict `https:`
   origin enforcement, cleartext HTTP form-downgrade blocking, ML-DSA-65 local approver signatures,
-  single-use grants, and Sigstore-attested automatic releases.
+  single-use handoff grants with time- and origin-bound allow-for grants, and Sigstore-attested
+  automatic releases.
 - **Mac and Linux service mode, simple Mac install, and agent-assisted setup.** Separate system
   users with real isolation tests, plus a no-`sudo` Mac trial installer and `INSTALL_FOR_AGENTS.md`.
 

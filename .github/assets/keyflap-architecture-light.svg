@@ -31,7 +31,7 @@
   <text x="286" y="172" fill="#0A0B0F" font-family="Barlow, -apple-system, sans-serif" font-size="13" font-weight="600">ONNX Intent Guard (opt-in)</text>
   <text x="286" y="191" fill="#4B5263" font-family="Barlow, -apple-system, sans-serif" font-size="11">Head A: tags page injections</text>
   <text x="286" y="208" fill="#4B5263" font-family="Barlow, -apple-system, sans-serif" font-size="11">Head B: checks actions vs intent</text>
-  <text x="286" y="226" fill="#5D6475" font-family="Barlow, -apple-system, sans-serif" font-size="11">No vault secrets · no forging key</text>
+  <text x="286" y="226" fill="#5D6475" font-family="Barlow, -apple-system, sans-serif" font-size="11">Hash-chained audit log · no secrets</text>
   <rect x="540" y="54" width="190" height="196" rx="10" fill="#FFFFFF" stroke="#CBD0DC" stroke-width="1.2"/>
   <text x="552" y="73" fill="#5D6475" font-family="ui-monospace, 'SFMono-Regular', Menlo, monospace" font-size="11" font-weight="600">YOUR PHONE (HTTPS)</text>
   <rect x="552" y="84" width="166" height="154" rx="10" fill="#F4F5F7" stroke="#2A47E0" stroke-width="1.2"/>
@@ -47,7 +47,7 @@
   <text x="274" y="317" fill="#1F3BD1" font-family="ui-monospace, 'SFMono-Regular', Menlo, monospace" font-size="11" font-weight="600">KEYFLAP-SIGNER · UNIX SOCKET · 0 NPM DEPS</text>
   <rect x="274" y="328" width="214" height="46" rx="7" fill="#F4F5F7" stroke="#D5DAE5"/>
   <text x="286" y="347" fill="#0A0B0F" font-family="Barlow, -apple-system, sans-serif" font-size="12.5" font-weight="600">Verifies phone signature</text>
-  <text x="286" y="363" fill="#4B5263" font-family="Barlow, -apple-system, sans-serif" font-size="11">Enforces origin, policy &amp; audit log</text>
+  <text x="286" y="363" fill="#4B5263" font-family="Barlow, -apple-system, sans-serif" font-size="11">Enforces origin, high-risk &amp; grants</text>
   <rect x="500" y="328" width="218" height="46" rx="7" fill="#F4F5F7" stroke="#D5DAE5"/>
   <text x="512" y="347" fill="#0A0B0F" font-family="Barlow, -apple-system, sans-serif" font-size="12.5" font-weight="600">Vaults &amp; Passkeys</text>
   <text x="512" y="363" fill="#4B5263" font-family="Barlow, -apple-system, sans-serif" font-size="11">Local keys · Proton Pass · 1Password</text>
@@ -62,16 +62,16 @@
   <line x1="220" y1="194" x2="260" y2="194" stroke="#5D6475" stroke-width="1.6" marker-end="url(#kf-arr-steel-l)" marker-start="url(#kf-arr-steel-l)"/>
   <circle cx="240" cy="194" r="10" fill="#4B5263"/>
   <text x="240" y="198" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">2</text>
-  <line x1="496" y1="128" x2="538" y2="128" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)"/>
-  <circle cx="516" cy="128" r="10" fill="#1F3BD1"/>
-  <text x="516" y="132" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">3</text>
-  <path d="M 635 250 L 635 296" fill="none" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)"/>
-  <circle cx="635" cy="272" r="10" fill="#1F3BD1"/>
-  <text x="635" y="276" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">4</text>
-  <path d="M 380 252 L 380 296" fill="none" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)" marker-start="url(#kf-arr-blue-l)"/>
-  <circle cx="380" cy="274" r="10" fill="#1F3BD1"/>
-  <text x="380" y="278" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">5</text>
-  <line x1="262" y1="342" x2="220" y2="342" stroke="#5D6475" stroke-width="1.6" marker-end="url(#kf-arr-steel-l)"/>
-  <circle cx="242" cy="342" r="10" fill="#4B5263"/>
-  <text x="242" y="346" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">6</text>
+  <line x1="496" y1="120" x2="538" y2="120" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)"/>
+  <circle cx="516" cy="120" r="10" fill="#1F3BD1"/>
+  <text x="516" y="124" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">3</text>
+  <line x1="540" y1="186" x2="498" y2="186" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)"/>
+  <circle cx="519" cy="186" r="10" fill="#1F3BD1"/>
+  <text x="519" y="190" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">4</text>
+  <path d="M 440 252 L 440 296" fill="none" stroke="#1F3BD1" stroke-width="1.6" marker-end="url(#kf-arr-blue-l)" marker-start="url(#kf-arr-blue-l)"/>
+  <circle cx="440" cy="274" r="10" fill="#1F3BD1"/>
+  <text x="440" y="278" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">5</text>
+  <path d="M 304 250 L 304 274 L 119 274 L 119 296" fill="none" stroke="#5D6475" stroke-width="1.6" marker-end="url(#kf-arr-steel-l)"/>
+  <circle cx="212" cy="274" r="10" fill="#4B5263"/>
+  <text x="212" y="278" fill="#FFFFFF" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700">6</text>
 </svg>
