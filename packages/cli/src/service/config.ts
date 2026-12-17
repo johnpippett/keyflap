@@ -346,6 +346,7 @@ export interface InstallOptions {
   onePasswordVault?: string;
   tailscaleBin?: string;
   tailscaleLocalApi?: string;
+  tailscaleSocket?: string;
   xvfbBin?: string;
   ephemeralBrowser?: boolean;
   defaultDeny?: boolean;
@@ -438,11 +439,19 @@ export function buildServiceConfigs(
   if (o.tailscaleBin !== undefined && o.tailscaleLocalApi !== undefined) {
     throw new ConfigError('--tailscale-bin and --tailscale-localapi: one or the other');
   }
+  const readerCount = [o.tailscaleBin, o.tailscaleLocalApi, o.tailscaleSocket].filter(
+    (x) => x !== undefined,
+  ).length;
+  if (readerCount > 1) {
+    throw new ConfigError('--tailscale-bin, --tailscale-localapi and --tailscale-socket: only one');
+  }
   const reader: ServeReader | undefined = o.tailscaleBin
     ? { via: 'cli', bin: absPath(o.tailscaleBin, '--tailscale-bin') }
     : o.tailscaleLocalApi
       ? { via: 'localapi', dir: absPath(o.tailscaleLocalApi, '--tailscale-localapi') }
-      : undefined;
+      : o.tailscaleSocket
+        ? { via: 'localapi', socket: absPath(o.tailscaleSocket, '--tailscale-socket') }
+        : undefined;
   const watched = isTailnetOrigin(origin) || reader !== undefined;
   const signer: SignerServiceConfig = {
     storePath: `${paths.signerData}/keys.enc.json`,

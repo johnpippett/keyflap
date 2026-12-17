@@ -56,6 +56,7 @@ export function pausedFix(detail: string, f: AddressFixes): string {
     detail === UNREADABLE_DETAIL.noCli ||
     detail === UNREADABLE_DETAIL.cannotRun ||
     detail === UNREADABLE_DETAIL.tokenUnreadable ||
+    detail === UNREADABLE_DETAIL.socketUnreadable ||
     detail.startsWith(UNREADABLE_DETAIL.notTrusted)
   ) {
     return f.reinstall;

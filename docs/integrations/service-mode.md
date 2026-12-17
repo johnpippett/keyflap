@@ -268,11 +268,14 @@ refused on a Mac), `--no-start` (write everything, start nothing),
 `sudo keyflap policy set <site> --ask|--ask-strong|--allow-for DUR`; sets `"defaultPolicy": "deny"`
 in `core.json`), `--node-tarball FILE` / `--node-dir DIR` / `--browsers-dir DIR`
 for offline installs, `--password-source none` (disconnect the password manager; without
-`--password-source` an upgrade keeps the connected one), `--tailscale-bin PATH` (the Tailscale CLI the signer runs to watch the approval
-address; the default for a `.ts.net` origin is the first of `/usr/bin/tailscale`,
-`/usr/sbin/tailscale`, `/usr/local/bin/tailscale` that only root can change; on a Mac with the
-standalone Tailscale app the signer reads Tailscale's setting without a CLI, see below; the
-installer refuses a `.ts.net` origin it has no way to read). `install.sh --help` lists them all.
+`--password-source` an upgrade keeps the connected one), `--tailscale-socket PATH` (Linux:
+tailscaled's root-owned LocalAPI Unix socket, default `/run/tailscale/tailscaled.sock` when
+present for a `.ts.net` origin, so the signer reads Tailscale's setting without spawning a CLI),
+`--tailscale-bin PATH` (the Tailscale CLI the signer runs to watch the approval address; overrides
+the default LocalAPI socket on Linux or the loopback LocalAPI on a Mac, and is the fallback for a
+`.ts.net` origin using the first of `/usr/bin/tailscale`, `/usr/sbin/tailscale`,
+`/usr/local/bin/tailscale` that only root can change; the installer refuses a `.ts.net` origin it
+has no way to read). `install.sh --help` lists them all.
 
 **iOS app (sideload only).** The native iPhone approver ([ios-app.md](ios-app.md)) is built
 from source and sideloaded with a free Apple ID; it isn't shipped through the App Store. The web approver above is the
@@ -361,9 +364,11 @@ key and the database (see "Upgrading" above). It issues a fresh host token each 
   members of `wheel`, `adm` or `systemd-journal` can read the journal on many distributions.
 - **Removing a lost phone:** `sudo keyflap approver remove <id>`. Removing the last phone
   reopens first-use pairing; only root can do that (the core can't).
-- **The approval address is watched.** With a `.ts.net` origin (or `--tailscale-bin`), the
-  signer runs `tailscale serve status --json` every 2 seconds and expects the origin proxied to
-  the approver listener and nothing else on that port
+- **The approval address is watched.** With a `.ts.net` origin (or `--tailscale-socket` /
+  `--tailscale-bin`), the signer checks Tailscale's status and serve setting every 2 seconds (over
+  `/run/tailscale/tailscaled.sock` on Linux by default, loopback LocalAPI on a Mac, or the
+  configured `tailscale` CLI) and expects the origin proxied to the approver listener and nothing
+  else on that port
   ([phone-approver.md](phone-approver.md#the-approval-address-is-watched)). When the setting
   points anywhere else, the signer removes every phone and refuses approvals and pairing, the
   core cancels pending approvals, signs the phones out, warns them by push and audits

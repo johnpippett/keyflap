@@ -98,11 +98,12 @@ waiting on your phone stays there and no warning is shown; if you tap Approve be
 approved: Keyflap can't check the approval address right now. Try again in a moment." After 30
 seconds, or for a cause a restart doesn't explain, waiting approvals are cancelled and the page
 says "Keyflap can't check the approval address on your Mac right now. Approvals are off until it
-can." In service mode the signer runs only a `tailscale` that only root can change. On
-a Mac with the standalone Tailscale app it runs no command: it asks Tailscale's own service on
-`127.0.0.1`, with a token the installer lets it read
-([service-mode.md](service-mode.md), "How the signer reads Tailscale's setting"). The
-App Store Tailscale app can't be read this way.
+can." In service mode the signer reads Tailscale's setting directly from `tailscaled`'s LocalAPI
+whenever possible: on Linux over the root-owned Unix socket `/run/tailscale/tailscaled.sock` by
+default, and on a Mac with the standalone Tailscale app over `127.0.0.1` with a token the
+installer lets it read ([service-mode.md](service-mode.md), "How the signer reads Tailscale's
+setting"). When falling back to the CLI (or with `--tailscale-bin`), it runs only a `tailscale`
+binary that only root can change. The App Store Tailscale app can't be read this way.
 
 The watch is a tripwire, not a lock. A change that is undone within one poll, timed to your
 phone's request, is not caught. The broker tells the signer when an approval waits, so a broker

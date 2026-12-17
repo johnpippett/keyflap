@@ -9,10 +9,18 @@ import { SignerDenied, type SpawnedSigner, spawnSigner } from '../src/client.ts'
 import {
   LOCALAPI_DETAIL,
   type LocalApiOptions,
+  localApiSocketProblem,
   readLocalApiServeConfig,
+  readLocalApiSocketServeConfig,
+  readLocalApiSocketStatus,
   readLocalApiStatus,
 } from '../src/tailscale-localapi.ts';
-import { type FakeLocalApi, fakeLocalApi } from './fake-localapi.ts';
+import {
+  type FakeLocalApi,
+  type FakeLocalApiSocket,
+  fakeLocalApi,
+  fakeLocalApiSocket,
+} from './fake-localapi.ts';
 import { clientData, statement, testApprover, tmpDir } from './helpers.ts';
 
 const HOST = 'mac.tail1234.ts.net';
@@ -25,7 +33,7 @@ const SAME_USER: LocalApiOptions = { checkOwners: false, timeoutMs: 400, maxByte
 const SYSTEM: LocalApiOptions = { ...SAME_USER, checkOwners: true };
 const isRoot = process.getuid?.() === 0;
 
-const fakes: FakeLocalApi[] = [];
+const fakes: Array<FakeLocalApi | FakeLocalApiSocket> = [];
 const signers: SpawnedSigner[] = [];
 afterEach(async () => {
   for (const s of signers.splice(0)) await s.stop();
@@ -34,6 +42,12 @@ afterEach(async () => {
 
 async function fake(config: unknown = CORRECT): Promise<FakeLocalApi> {
   const f = await fakeLocalApi(config);
+  fakes.push(f);
+  return f;
+}
+
+async function fakeSocket(config: unknown = CORRECT): Promise<FakeLocalApiSocket> {
+  const f = await fakeLocalApiSocket(config);
   fakes.push(f);
   return f;
 }
@@ -291,5 +305,208 @@ describe('invariant 5 (the approval address): a signer reading through the Local
     expect(f.requests().length).toBeGreaterThan(2);
     expect(logs.join('\n')).not.toContain(f.token);
     expect(logs.join('\n')).not.toContain(Buffer.from(`:${f.token}`).toString('base64'));
+  });
+});
+
+describe('invariant 5 (the approval address): the signer reads the serve setting from tailscaled over a Unix socket', () => {
+  const terminal = testApprover('terminal');
+  const QUICK = { idle: 150, fast: 50, timeout: 400 };
+
+  it('reads serve-config and status?peers=false with the LocalAPI header over a Unix socket', async () => {
+    const f = await fakeSocket();
+    expect(await readLocalApiSocketServeConfig(f.socket, SAME_USER)).toEqual({
+      kind: 'body',
+      body: JSON.stringify(CORRECT),
+    });
+    const status = { BackendState: 'NoState', TailscaleIPs: null, Self: { InNetworkMap: false } };
+    f.status(status);
+    expect(await readLocalApiSocketStatus(f.socket, SAME_USER)).toEqual({
+      kind: 'body',
+      body: JSON.stringify(status),
+    });
+    expect(f.requests()).toEqual([
+      {
+        method: 'GET',
+        path: '/localapi/v0/serve-config',
+        authorization: undefined,
+        secTailscale: 'localapi',
+      },
+      {
+        method: 'GET',
+        path: '/localapi/v0/status?peers=false',
+        authorization: undefined,
+        secTailscale: 'localapi',
+      },
+    ]);
+  });
+
+  it('a missing socket, missing runtime directory, or unlinked socket means Tailscale is not running', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kf-sock-down-'));
+    expect(await readLocalApiSocketServeConfig(join(dir, 'tailscaled.sock'), SAME_USER)).toEqual({
+      kind: 'failed',
+      detail: LOCALAPI_DETAIL.notRunning,
+    });
+    expect(
+      await readLocalApiSocketServeConfig(join(dir, 'absent', 'tailscaled.sock'), SAME_USER),
+    ).toEqual({
+      kind: 'failed',
+      detail: LOCALAPI_DETAIL.notRunning,
+    });
+    const f = await fakeSocket();
+    await f.close();
+    expect(await readLocalApiSocketServeConfig(f.socket, SAME_USER)).toEqual({
+      kind: 'failed',
+      detail: LOCALAPI_DETAIL.notRunning,
+    });
+  });
+
+  it('a regular file or symlink at the socket path is refused as untrusted before connecting', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kf-sock-bad-'));
+    const file = join(dir, 'tailscaled.sock');
+    writeFileSync(file, 'not a socket');
+    expect(await readLocalApiSocketServeConfig(file, SAME_USER)).toEqual({
+      kind: 'untrusted',
+      detail: `${file} is not a socket`,
+    });
+    rmSync(file);
+    const f = await fakeSocket();
+    symlinkSync(f.socket, file);
+    expect(await readLocalApiSocketServeConfig(file, SAME_USER)).toEqual({
+      kind: 'untrusted',
+      detail: `${file} is not a socket`,
+    });
+    expect(f.requests()).toHaveLength(0);
+  });
+
+  it.skipIf(isRoot)(
+    'in service mode a socket or parent directory someone other than root can change is refused before connecting',
+    async () => {
+      const f = await fakeSocket();
+      const r = await readLocalApiSocketServeConfig(f.socket, SYSTEM);
+      expect(r).toMatchObject({ kind: 'untrusted' });
+      expect(r.kind === 'untrusted' ? r.detail : '').toMatch(
+        /is owned by uid \d+, not root|writable by every user/,
+      );
+      expect(f.requests()).toHaveLength(0);
+      expect(await readLocalApiSocketServeConfig('run/tailscale/tailscaled.sock', SYSTEM)).toEqual({
+        kind: 'untrusted',
+        detail: 'run/tailscale/tailscaled.sock: not an absolute path',
+      });
+      const missingUnderUser = join(f.dir, 'absent', 'tailscaled.sock');
+      expect(await readLocalApiSocketServeConfig(missingUnderUser, SYSTEM)).toMatchObject({
+        kind: 'untrusted',
+      });
+      expect(localApiSocketProblem(f.socket)).toMatch(
+        /is owned by uid \d+, not root|writable by every user/,
+      );
+    },
+  );
+
+  it.skipIf(isRoot)(
+    'a Unix socket the signer may not connect to reports socketUnreadable',
+    async () => {
+      const f = await fakeSocket();
+      chmodSync(f.socket, 0o000);
+      try {
+        expect(await readLocalApiSocketServeConfig(f.socket, SAME_USER)).toEqual({
+          kind: 'failed',
+          detail: LOCALAPI_DETAIL.socketUnreadable,
+        });
+      } finally {
+        chmodSync(f.socket, 0o600);
+      }
+    },
+  );
+
+  it('a hang, an error answer, a 401 answer, and an oversized answer over the Unix socket are unreadable', async () => {
+    const f = await fakeSocket();
+    const cases: ['hang' | 'error' | 'unauthorized' | 'huge', string][] = [
+      ['hang', 'tailscale timed out'],
+      ['error', 'tailscale answered 500'],
+      ['unauthorized', 'tailscale answered 401'],
+      ['huge', 'output too large'],
+    ];
+    for (const [mode, detail] of cases) {
+      f.set(mode);
+      expect(await readLocalApiSocketServeConfig(f.socket, SAME_USER)).toEqual({
+        kind: 'failed',
+        detail,
+      });
+    }
+  });
+
+  it('a spawned signer reading over a Unix socket checks status then serve, pauses when down, and latches on repoint', async () => {
+    const f = await fakeSocket();
+    const dir = tmpDir();
+    const signer = await spawnSigner({
+      socketPath: join(dir, 'run', 's.sock'),
+      storePath: join(dir, 'keys'),
+      passphrase: 'pw',
+      trustedApproverKeys: terminal.trusted,
+      approverAddress: {
+        origin: ORIGIN,
+        target: TARGET,
+        tailscale: { via: 'localapi', socket: f.socket },
+        pollMs: QUICK,
+      },
+    });
+    signers.push(signer);
+
+    const state = async (): Promise<AddressState> =>
+      (await signer.client.approverAddress({ pending: false })).state;
+    const waitKind = async (kind: AddressState['kind']): Promise<AddressState> => {
+      const until = Date.now() + 6_000;
+      for (;;) {
+        const now = await state();
+        if (now.kind === kind) return now;
+        if (Date.now() > until) throw new Error(`still ${JSON.stringify(now)}`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+    const create = async (): Promise<string> => {
+      const cd = clientData('webauthn.create', 'https://example.com');
+      const st = statement({
+        kind: 'webauthn.create',
+        rpId: 'example.com',
+        verifiedOrigin: 'https://example.com',
+        clientDataJSON: cd,
+      });
+      try {
+        await signer.client.createCredential({
+          rpId: 'example.com',
+          userHandle: 'dXNlcg',
+          clientDataJSON: cd,
+          approval: terminal.sign(st),
+        });
+        return 'ok';
+      } catch (err) {
+        return err instanceof SignerDenied ? err.message : `other: ${(err as Error).message}`;
+      }
+    };
+
+    expect(await state()).toMatchObject({ kind: 'ok' });
+    expect(await create()).toBe('ok');
+
+    await f.close();
+    expect(await waitKind('paused')).toMatchObject({ detail: LOCALAPI_DETAIL.notRunning });
+    expect(await create()).toBe('approver_address_unverified');
+
+    await f.reopen();
+    expect(await waitKind('ok')).toMatchObject({ kind: 'ok' });
+    expect(await create()).toBe('ok');
+
+    f.serve(WRONG);
+    expect(await waitKind('latched')).toMatchObject({
+      seen: `${HOST}:${PORT} proxies to "http://127.0.0.1:9999"`,
+    });
+    expect(await create()).toBe('approver_address_latched');
+    const paths = f.requests().map((q) => q.path);
+    if (paths.at(-1) === '/localapi/v0/status?peers=false') paths.pop();
+    expect(paths.length).toBeGreaterThanOrEqual(4);
+    expect(paths).toEqual(
+      paths.map((_, i) =>
+        i % 2 === 0 ? '/localapi/v0/status?peers=false' : '/localapi/v0/serve-config',
+      ),
+    );
   });
 });

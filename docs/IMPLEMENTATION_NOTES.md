@@ -3929,6 +3929,22 @@ User docs: `docs/integrations/phone-approver.md` ("The approval address is watch
   Fast polling lasts only while something is pending. Not measured on a Mac (the CLI took
   about 55 ms wall there). Each check now also reads the status (`status --json
   --peers=false`), so these costs about double; not measured again.
+- **On Linux: the LocalAPI Unix socket, not two CLI spawns (2026-12-16).** On a Linux service-mode
+  install, running both `tailscale status --json --peers=false` and `tailscale serve status --json`
+  every 2 s spent ~1.13% of one core continuously (~53 min of CPU over 3.4 days), mostly in Go CLI
+  fork/exec overhead. `tailscaled` on Linux already exposes the same LocalAPI endpoints over its
+  root-owned Unix domain socket (`/run/tailscale/tailscaled.sock`), which `keyflap-signer.service`
+  already reaches (`AF_UNIX` in `RestrictAddressFamilies`, `/run` readable under `ProtectSystem=strict`).
+  `ServeReader` now accepts `{ via: 'localapi', socket: string }` (`packages/signer/src/tailscale-localapi.ts`),
+  sending the same two GET requests (`status?peers=false` then `serve-config`) with `Sec-Tailscale: localapi`
+  and the same 1 MiB cap, timeout, and fail-closed state machine. In service mode (`trust.mode === 'system'`),
+  every read checks that the socket's directory is root-only (`rootOnlyProblem`), that the socket path is a
+  real socket (never a symlink) owned by uid 0, and when `tailscaled`'s `RuntimeDirectory` is absent while
+  stopped, checks the nearest existing ancestor is root-only before reporting `Tailscale is not running`
+  (preserving the 30 s restart grace). `packages/install/linux/install.sh` now selects
+  `--tailscale-socket /run/tailscale/tailscaled.sock` by default when root-only (falling back to the CLI,
+  with `--tailscale-bin` still taking precedence). Direct Unix-socket polling uses ~1 ms CPU per check pair
+  (~20x lower than CLI spawns, zero subprocesses) at the same 2 s / 250 ms cadence.
 - **The latch.** Persisted in the encrypted key store (`addressTrip: {at, seen}`), so it survives
   a restart; on start a persisted trip skips reading until cleared. Tripping removes every
   approver (passkey and native), drops allow-for grants and accepted fill assertions, and logs

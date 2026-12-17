@@ -444,6 +444,35 @@ describe('service config', () => {
     });
   });
 
+  it('install-config accepts a root-only LocalAPI Unix socket and refuses untrusted or duplicate readers', () => {
+    const dir = tmpDir();
+    const args = ['--out-dir', dir, '--approver-origin', 'https://box.tail1.ts.net'];
+    expect(() =>
+      installConfig([...args, '--tailscale-socket', join(dir, 'tailscaled.sock')]),
+    ).toThrow(
+      /(not root|writable by)[\s\S]*fix: the signer reads Tailscale's setting only from a root-owned socket/,
+    );
+    expect(() =>
+      installConfig([...args, '--tailscale-socket', 'run/tailscale/tailscaled.sock']),
+    ).toThrow(/run\/tailscale\/tailscaled\.sock: not an absolute path/);
+    expect(existsSync(join(dir, 'signer.json'))).toBe(false);
+    expect(() =>
+      buildLinux({
+        ...base,
+        tailscaleBin: '/usr/bin/tailscale',
+        tailscaleSocket: '/run/tailscale/tailscaled.sock',
+      }),
+    ).toThrow(/--tailscale-bin, --tailscale-localapi and --tailscale-socket: only one/);
+    expect(
+      buildLinux({ ...base, tailscaleSocket: '/run/tailscale/tailscaled.sock' }).signer
+        .approverAddress,
+    ).toEqual({
+      origin: 'https://box.tail1.ts.net',
+      target: 'http://127.0.0.1:8766',
+      tailscale: { via: 'localapi', socket: '/run/tailscale/tailscaled.sock' },
+    });
+  });
+
   it('service mode is the installed wrapper, never a checkout run', () => {
     expect(isServiceMode({})).toBe(false);
     expect(isServiceMode({ KEYFLAP_MODE: 'service' })).toBe(true);
