@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 236" width="750" height="236" role="img" aria-label="Keyflap: Your AI agent signs in. It never sees your password.">
+  <defs>
+    <radialGradient id="kf-hero-glow" cx="18%" cy="44%" r="42%">
+      <stop offset="0%" stop-color="#2A47E0" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#1F3BD1" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#0A0B0F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="kf-bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#14161D"/>
+      <stop offset="100%" stop-color="#0A0B0F"/>
+    </linearGradient>
+    <clipPath id="kf-mark-t"><rect x="0" y="0" width="64" height="31"/></clipPath>
+    <clipPath id="kf-mark-b"><rect x="0" y="33" width="64" height="31"/></clipPath>
+    <clipPath id="kf-flap1-t"><rect x="466" y="42" width="236" height="30"/></clipPath>
+    <clipPath id="kf-flap1-b"><rect x="466" y="74" width="236" height="30"/></clipPath>
+    <clipPath id="kf-flap2-t"><rect x="466" y="114" width="236" height="30"/></clipPath>
+    <clipPath id="kf-flap2-b"><rect x="466" y="146" width="236" height="30"/></clipPath>
+  </defs>
+  <rect x="1" y="1" width="748" height="234" rx="14" fill="url(#kf-bezel)" stroke="#2C303B" stroke-width="1.5"/>
+  <rect x="1" y="1" width="748" height="234" rx="14" fill="url(#kf-hero-glow)"/>
+  <circle cx="18" cy="18" r="2.2" fill="#2C303B"/>
+  <circle cx="732" cy="18" r="2.2" fill="#2C303B"/>
+  <circle cx="18" cy="218" r="2.2" fill="#2C303B"/>
+  <circle cx="732" cy="218" r="2.2" fill="#2C303B"/>
+  <g transform="translate(40, 34) scale(0.96)">
+    <g clip-path="url(#kf-mark-t)"><rect x="6" y="4" width="52" height="56" rx="7" fill="#2A47E0"/></g>
+    <g clip-path="url(#kf-mark-b)"><rect x="6" y="4" width="52" height="56" rx="7" fill="#1F3BD1"/></g>
+    <path fill="#F4F5F7" d="M20 13H28.4V29.4L37.4 13H47L36.6 30.4L47.5 51H38.2L31.2 37.6L28.4 41V51H20Z"/>
+    <rect x="6" y="31" width="52" height="2" fill="#0A0B0F"/>
+    <rect x="3" y="29.5" width="4" height="5" rx="1" fill="#8A90A0"/>
+    <rect x="57" y="29.5" width="4" height="5" rx="1" fill="#8A90A0"/>
+    <path fill="#F4F5F7" transform="translate(82 47.40)" d="M1.54 -0.53V-30.27Q1.54 -30.49 1.69 -30.65Q1.85 -30.8 2.07 -30.8H8.32Q8.54 -30.8 8.69 -30.65Q8.84 -30.49 8.84 -30.27V-20.33Q8.84 -20.15 8.93 -20.15Q9.02 -20.15 9.11 -20.28L13.73 -30.4Q13.9 -30.8 14.34 -30.8H20.94Q21.25 -30.8 21.36 -30.65Q21.47 -30.49 21.34 -30.18L14.96 -17.25Q14.92 -17.07 14.92 -16.98L21.6 -0.62Q21.65 -0.53 21.65 -0.35Q21.65 0 21.21 0H14.56Q14.08 0 13.95 -0.4L9.99 -10.69Q9.94 -10.82 9.86 -10.82Q9.77 -10.82 9.68 -10.69L8.89 -9.11Q8.84 -9.02 8.84 -8.84V-0.53Q8.84 -0.31 8.69 -0.15Q8.54 0 8.32 0H2.07Q1.85 0 1.69 -0.15Q1.54 -0.31 1.54 -0.53ZM40.39 -9.37H30.8Q30.58 -9.37 30.58 -9.15V-7.83Q30.58 -6.95 31 -6.42Q31.42 -5.9 32.12 -5.9Q32.74 -5.9 33.13 -6.34Q33.53 -6.78 33.66 -7.44Q33.7 -7.92 34.23 -7.92L40.3 -7.57Q40.52 -7.57 40.68 -7.41Q40.83 -7.26 40.79 -7Q40.39 0.35 32.12 0.35Q27.94 0.35 25.61 -1.65Q23.28 -3.65 23.28 -7.26V-15.49Q23.28 -18.92 25.63 -21.01Q27.98 -23.1 32.12 -23.1Q36.26 -23.1 38.59 -21.03Q40.92 -18.96 40.92 -15.49V-9.9Q40.92 -9.68 40.77 -9.53Q40.61 -9.37 40.39 -9.37ZM30.58 -14.92V-13.55Q30.58 -13.33 30.8 -13.33H33.4Q33.62 -13.33 33.62 -13.55V-14.92Q33.62 -15.75 33.2 -16.3Q32.78 -16.85 32.12 -16.85Q31.42 -16.85 31 -16.32Q30.58 -15.8 30.58 -14.92ZM42.42 8.23V3.3Q42.42 2.77 42.81 2.77Q45.19 2.77 46.2 2.24Q47.21 1.72 47.17 0.13L47.12 -0.13L41.58 -22.22V-22.4Q41.58 -22.79 42.06 -22.79H48.8Q49.28 -22.79 49.32 -22.31L50.73 -10.74Q50.73 -10.6 50.86 -10.63Q51 -10.65 51 -10.78L52.32 -22.31Q52.36 -22.79 52.84 -22.79L59.58 -22.7Q60.19 -22.7 60.06 -22.13L54.38 0.44Q53.46 3.74 52.38 5.43Q51.3 7.13 49.15 7.94Q46.99 8.76 42.94 8.76H42.68Q42.42 8.76 42.42 8.23ZM73.26 -22.22V-18.22Q73.26 -18 73.11 -17.84Q72.95 -17.69 72.73 -17.69H70.62Q70.4 -17.69 70.4 -17.47V-0.53Q70.4 -0.31 70.25 -0.15Q70.09 0 69.87 0H63.67Q63.45 0 63.29 -0.15Q63.14 -0.31 63.14 -0.53V-17.47Q63.14 -17.69 62.92 -17.69H61.73Q61.51 -17.69 61.36 -17.84Q61.2 -18 61.2 -18.22V-22.22Q61.2 -22.44 61.36 -22.59Q61.51 -22.75 61.73 -22.75H62.92Q63.14 -22.75 63.14 -22.97V-24.29Q63.14 -27.94 65.05 -29.41Q66.97 -30.89 70.97 -30.89L72.29 -30.84Q72.78 -30.84 72.78 -30.32V-26.31Q72.78 -25.78 72.34 -25.78Q71.41 -25.74 70.91 -25.17Q70.4 -24.6 70.4 -23.67V-22.97Q70.4 -22.75 70.62 -22.75H72.73Q72.95 -22.75 73.11 -22.59Q73.26 -22.44 73.26 -22.22ZM75.15 -0.53V-30.27Q75.15 -30.49 75.31 -30.65Q75.46 -30.8 75.68 -30.8H81.93Q82.15 -30.8 82.3 -30.65Q82.46 -30.49 82.46 -30.27V-0.53Q82.46 -0.31 82.3 -0.15Q82.15 0 81.93 0H75.68Q75.46 0 75.31 -0.15Q75.15 -0.31 75.15 -0.53ZM102.65 -15.75V-0.53Q102.65 -0.31 102.5 -0.15Q102.34 0 102.12 0H95.88Q95.66 0 95.5 -0.15Q95.35 -0.31 95.35 -0.53V-1.58Q95.35 -1.72 95.26 -1.74Q95.17 -1.76 95.08 -1.63Q93.59 0.35 90.42 0.35Q84.35 0.35 84.35 -6.56Q84.35 -9.5 85.45 -11.04Q86.55 -12.58 88.46 -13.09Q90.38 -13.6 93.37 -13.6H95.13Q95.35 -13.6 95.35 -13.82V-14.87Q95.35 -15.75 94.86 -16.3Q94.38 -16.85 93.63 -16.85Q93.06 -16.85 92.69 -16.52Q92.31 -16.19 92.18 -15.58Q92.14 -15.05 91.65 -15.05L85.23 -15.09Q84.7 -15.09 84.7 -15.62Q84.92 -19.1 87.36 -21.1Q89.8 -23.1 93.63 -23.1Q97.68 -23.1 100.17 -21.08Q102.65 -19.05 102.65 -15.75ZM95.35 -6.86V-8.49Q95.35 -8.71 95.13 -8.71H93.81Q92.93 -8.71 92.38 -8.18Q91.83 -7.66 91.83 -6.78Q91.83 -5.94 92.27 -5.5Q92.71 -5.06 93.37 -5.06Q94.12 -5.06 94.73 -5.57Q95.35 -6.07 95.35 -6.86ZM122.72 -15.49V-7.26Q122.72 0.35 116.69 0.35Q114.14 0.35 112.68 -1.58Q112.6 -1.72 112.51 -1.69Q112.42 -1.67 112.42 -1.54V7.52Q112.42 7.74 112.27 7.9Q112.11 8.05 111.89 8.05H105.64Q105.42 8.05 105.27 7.9Q105.12 7.74 105.12 7.52V-22.22Q105.12 -22.44 105.27 -22.59Q105.42 -22.75 105.64 -22.75H111.89Q112.11 -22.75 112.27 -22.59Q112.42 -22.44 112.42 -22.22V-21.34Q112.42 -21.25 112.51 -21.25Q112.68 -21.25 112.95 -21.6Q114.4 -23.1 116.69 -23.1Q122.72 -23.1 122.72 -15.49ZM113.96 -16.85Q113.26 -16.85 112.84 -16.32Q112.42 -15.8 112.42 -14.92V-7.83Q112.42 -6.95 112.84 -6.42Q113.26 -5.9 113.96 -5.9Q114.62 -5.9 115.02 -6.42Q115.41 -6.95 115.41 -7.83V-14.92Q115.41 -15.8 115.02 -16.32Q114.62 -16.85 113.96 -16.85Z"/>
+  </g>
+  <text x="44" y="124" fill="#F4F5F7" font-family="Barlow, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="600">Your AI agent signs in.</text>
+  <text x="44" y="147" fill="#F4F5F7" font-family="Barlow, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="600">It never sees your password.</text>
+  <text x="44" y="170" fill="#9BA1B0" font-family="Barlow, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Local broker for passkeys, passwords, TOTP &amp; Face ID.</text>
+  <g font-family="ui-monospace, 'SFMono-Regular', Menlo, monospace" font-size="11" font-weight="600">
+    <rect x="44" y="185" width="90" height="24" rx="12" fill="#14161D" stroke="#2C303B"/>
+    <text x="89" y="200.5" fill="#C4C8D2" text-anchor="middle">ISOLATED</text>
+    <rect x="142" y="185" width="84" height="24" rx="12" fill="#14161D" stroke="#2C303B"/>
+    <text x="184" y="200.5" fill="#C4C8D2" text-anchor="middle">FACE ID</text>
+    <rect x="234" y="185" width="122" height="24" rx="12" fill="#14161D" stroke="#2C303B"/>
+    <text x="295" y="200.5" fill="#7B91FF" text-anchor="middle">INTENT GUARD</text>
+  </g>
+  <rect x="454" y="30" width="260" height="176" rx="12" fill="#0F1117" stroke="#2C303B" stroke-width="1.2"/>
+  <g clip-path="url(#kf-flap1-t)"><rect x="466" y="42" width="236" height="62" rx="8" fill="#2A47E0"/></g>
+  <g clip-path="url(#kf-flap1-b)"><rect x="466" y="42" width="236" height="62" rx="8" fill="#1F3BD1"/></g>
+  <text x="584" y="81" fill="#F4F5F7" text-anchor="middle" font-family="'Barlow Condensed', 'Arial Narrow', -apple-system, sans-serif" font-size="24" font-weight="700" letter-spacing="2.8">SIGNED IN</text>
+  <rect x="466" y="72" width="236" height="2" fill="#0A0B0F"/>
+  <rect x="463" y="69.5" width="4.5" height="7" rx="1" fill="#8A90A0"/>
+  <rect x="700.5" y="69.5" width="4.5" height="7" rx="1" fill="#8A90A0"/>
+  <g clip-path="url(#kf-flap2-t)"><rect x="466" y="114" width="236" height="62" rx="8" fill="#1F222B"/></g>
+  <g clip-path="url(#kf-flap2-b)"><rect x="466" y="114" width="236" height="62" rx="8" fill="#161922"/></g>
+  <text x="584" y="153" fill="#E3E6EE" text-anchor="middle" font-family="'Barlow Condensed', 'Arial Narrow', -apple-system, sans-serif" font-size="22" font-weight="700" letter-spacing="2.4">0 SECRETS</text>
+  <rect x="466" y="144" width="236" height="2" fill="#0A0B0F"/>
+  <rect x="463" y="141.5" width="4.5" height="7" rx="1" fill="#8A90A0"/>
+  <rect x="700.5" y="141.5" width="4.5" height="7" rx="1" fill="#8A90A0"/>
+  <text x="584" y="196" fill="#8A90A0" text-anchor="middle" font-family="ui-monospace, 'SFMono-Regular', Menlo, monospace" font-size="11">STATUS ONLY TO AGENT</text>
+</svg>

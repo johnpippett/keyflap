@@ -1,91 +1,120 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/keyflap-logo-on-dark.svg">
-    <img src=".github/assets/keyflap-logo-on-light.svg" alt="Keyflap" width="313">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/keyflap-hero-dark.svg">
+    <img src=".github/assets/keyflap-hero-light.svg" alt="Keyflap — Your AI agent signs in. It never sees your password." width="750">
   </picture>
 </p>
-
-<h3 align="center">Your AI agent signs in. It never sees your password.</h3>
 
 <p align="center">
   <a href="docs/GETTING_STARTED.md">Get started</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#security-model">Security</a> ·
+  <a href="#try-a-demo">Demos</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="docs/ARCHITECTURE.md">Design</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="SECURITY.md">Vulnerability reporting</a>
 </p>
 
 ---
 
-Keyflap signs AI agents into websites for you. It uses your passkeys, your passwords and
-your one-time codes. The agent does not get these secrets. The agent gets only one of two
-results: **signed in** or **denied**.
+Keyflap signs AI agents into websites for you using your passkeys, passwords, and one-time codes.
+The agent never receives a secret — it gets only **signed in** or **denied**.
 
-Each sign-in starts with a request that you typed. Before Keyflap signs in, your phone shows
-the request and the real website. You approve with Face ID or your fingerprint.
+Every sign-in starts with a request you typed. Before Keyflap signs in, your phone shows your exact
+words and the real website. You approve with Face ID, Touch ID, your fingerprint, or a device PIN.
 
 > [!WARNING]
-> **Keyflap is early alpha software.** It uses real credentials on real accounts. Nobody
-> outside the project has audited it, and it has no warranty. Use test accounts first. Do
-> not connect an account that you cannot lose. Read [SECURITY.md](SECURITY.md) before you
-> use it.
+> **Keyflap is early alpha software.** It uses real credentials on real accounts. Nobody outside
+> the project has audited it, and it has no warranty. Use test accounts first. Do not connect an
+> account that you cannot lose. Read [SECURITY.md](SECURITY.md) before you use it.
 
 ## The problem
 
-An AI agent that uses a browser must sign in to do useful work. Usually you have two bad
-options:
+An AI agent that uses a browser must sign in to do useful work. Usually you have two bad options:
 
-- **Give the agent your password.** The agent can then leak it, log it or use it on a
-  fake website.
-- **Sign in yourself each time.** This stops the agent until you return.
+- **Give the agent your password.** The agent can leak it, log it, or enter it on a phishing site.
+- **Sign in yourself each time.** This stops the agent until you come back.
 
-Keyflap gives a third option. The agent asks, you approve, and Keyflap does the sign-in.
-The secret stays with Keyflap.
+Keyflap gives a third option. The agent asks, you approve on your phone, and an isolated signer
+performs the sign-in. Secrets never enter the agent's process or context.
 
 ## How it works
 
-1. **You make a request.** You tell your agent: "Sign me in to GitHub."
-   A hook in the agent app sends your exact words to Keyflap. The AI model cannot change
-   these words.
-2. **The agent goes to the website.** The agent uses a browser that Keyflap controls.
-3. **Keyflap finds the real website.** The browser tells Keyflap the address of the page.
-   The agent and the page cannot change this address. A fake website gets no credential,
-   because no credential matches its address.
-4. **Your phone asks you.** The approval card shows your words, the real website and the
-   name of the agent. It never shows text from the agent or from the page.
-5. **You approve.** You use Face ID, your fingerprint or your device PIN.
-6. **Keyflap signs in.** A separate part of Keyflap, the *signer*, checks your approval.
-   Then it uses the passkey or types the password and code into the page.
-7. **The agent gets the result.** The agent gets "signed in" or "denied". It does not get
-   the secret.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/keyflap-architecture-dark.svg">
+    <img src=".github/assets/keyflap-architecture-light.svg" alt="Keyflap trust boundaries and 6-step sign-in flow across your OS user, Keyflap broker user, your phone, and keyflap-signer" width="750">
+  </picture>
+</p>
 
-```
-  You ──"sign me in"──▶ Agent ──▶ Keyflap ──▶ Website
-                                     │
-                          Your phone: "Approve?"
-                                     │  Face ID
-                                     ▼
-                     Signer checks your approval, then signs in
-                                     │
-  Agent ◀────────── "signed in" or "denied" (no secret) ────┘
-```
+1. **You make a request.** You tell your agent: "Sign me in to GitHub." A host hook sends your
+   verbatim words to Keyflap. The AI model cannot alter them.
+2. **The agent uses Keyflap's managed browser.** Keyflap verifies the real `https:` origin directly
+   from the browser frame, blocks SSRF egress to local and metadata addresses, and refuses
+   cleartext HTTP form downgrades.
+3. **Your phone asks you.** The approval card (web app or native iOS app) shows only your exact
+   words, the verified origin, the agent name, and the credential type — never text from the agent
+   or the page.
+4. **You approve with biometrics.** Face ID, Touch ID, fingerprint, or device PIN signs the exact
+   approval statement (WebAuthn in the web approver, or a Secure Enclave P-256 key on iOS).
+5. **The isolated signer verifies and signs in.** `keyflap-signer` runs in a separate OS user with
+   zero third-party npm dependencies. It verifies your phone's signature itself, checks origin and
+   policy rules, and either signs the passkey assertion or fills the password and 6-digit TOTP.
+6. **The website signs in; the agent gets status only.** The agent receives **signed in** or
+   **denied**, never the secret. If you enable the opt-in ONNX intent guard, Keyflap continues
+   watching page snapshots and agent actions after sign-in.
 
-If something is wrong or not clear, Keyflap denies the sign-in. An error is a denial. A
-timeout is a denial. If you did not make a request, Keyflap denies the sign-in and does not
-ask you.
+Keyflap fails closed: any error, timeout, or missing user request is a denial.
 
 ## What you get
 
-| | |
+| Capability | How it works |
 |---|---|
-| **Passkeys** | Keyflap adds a passkey to an account and signs in with it. Your other sign-in methods do not change. |
-| **Passwords and one-time codes** | Keyflap keeps them in the signer. It types them into the page itself, also the 6-digit code. |
-| **Password managers** | Use your logins from [Proton Pass](docs/integrations/proton-pass.md) or [1Password](docs/integrations/1password.md). Keyflap reads a login only after you approve. |
-| **Phone approval** | A web page on your phone. No app store is necessary. You swipe a card to approve or deny, and each approval needs Face ID, a fingerprint or a PIN. |
-| **Rules for each website** | Deny a website, always ask, ask with Face ID each time, or allow for a set time (24 hours at most) after one approval. Banks, payments, shopping, email, sign-in providers, code hosting, password managers and government websites always need a new approval with Face ID, a fingerprint or a PIN. |
-| **Saved sessions** | Keyflap keeps the agent signed in after a restart, and encrypts this data. For high-risk websites, it does this only if you allow it. |
-| **Human checks** | Keyflap does not solve CAPTCHAs. When a website shows one, you solve it in a live view on your phone. |
-| **Audit log** | Keyflap records each request and each decision in a hash-chained log. `keyflap audit verify` finds changes to the log. |
+| **Passkeys** | Keyflap registers a passkey on an account and signs in with it without changing your other sign-in methods. |
+| **Passwords and one-time codes** | Stored in the isolated signer and typed directly into verified HTTPS forms, including 6-digit TOTP codes. |
+| **Password managers** | Reads logins from [Proton Pass](docs/integrations/proton-pass.md) or [1Password](docs/integrations/1password.md) only inside the signer and only after you approve. |
+| **Phone approval (web & native iOS)** | Swipe to approve or deny in your phone browser ([phone-approver.md](docs/integrations/phone-approver.md)), or sideload the [native iOS app](docs/integrations/ios-app.md) with a free Apple ID for Secure Enclave P-256 signing, keep-signed-in, address-hold alerts, and LIVE handoff parity. |
+| **Dual-head ONNX intent guard** | Opt-in post-sign-in defense bundled in release tarballs (`keyflap guard enable --audit` or `--enforce`). Head A scans full page snapshots and tags prompt-injection banners; Head B checks agent actions against your original prompt intent. |
+| **Per-website rules** | Deny a site, always ask, require Face ID each time, or allow-for up to 24 hours after one signed approval. High-risk sites (banks, payments, shopping, email, sign-in providers, code hosting, password managers, government) always require fresh biometric approval. |
+| **Saved sessions** | Keeps encrypted per-agent browser sessions across restarts. High-risk sites save sessions only when you opt in on the approval card. |
+| **Human checks (LIVE handoff)** | Keyflap does not solve CAPTCHAs. When a site shows one, you solve it in a live browser view on your phone. |
+| **Tamper-evident audit log** | Every request and decision goes into a hash-chained log; `keyflap audit verify` detects changes. |
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="38%">
+      <img src=".github/assets/keyflap-web-approver.png" alt="Keyflap web phone approver showing a pending GitHub passkey sign-in card with verbatim prompt, agent name, and approve/deny controls" width="290">
+      <br><sub><b>Phone web approver</b> — verbatim prompt, verified origin, swipe or tap</sub>
+    </td>
+    <td align="center" valign="middle" width="62%">
+      <img src=".github/assets/keyflap-console.png" alt="sudo keyflap service-mode terminal management console overview showing paired phone, approval address status, agents, passwords, and menu" width="520">
+      <br><sub><b><code>sudo keyflap</code> console</b> — manage phones, agents, vaults, rules, and health</sub>
+    </td>
+  </tr>
+</table>
+
+## Security model
+
+Keyflap's design contract is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-security-invariants).
+Every security invariant is fixed and backed by automated tests:
+
+- **OS-user isolation and zero-dep signer.** In [service mode](docs/integrations/service-mode.md),
+  the broker and `keyflap-signer` run as separate system users. An agent running as you cannot read
+  Keyflap's keys, browser profile, or memory. The signer talks over an authenticated Unix socket and
+  has zero third-party npm dependencies.
+- **Browser and origin hardening.** A shared SSRF egress policy blocks loopback, link-local
+  (including cloud metadata `169.254.169.254`), Keyflap daemon/approver ports, and optional private
+  ranges across navigation, Playwright HTTP/WebSocket routes, and CDP redirects. Signer, web
+  approver, and iOS core enforce strict `https:` origins; HTTPS pages refuse cleartext HTTP form
+  downgrades; MCP locators and web clock checks are hardened.
+- **No forging key on the broker.** In phone mode, the signer verifies the phone's WebAuthn or iOS
+  Secure Enclave P-256 signature directly. Local terminal and test approvers sign with post-quantum
+  **ML-DSA-65** (NIST FIPS 204). Grants are single-use and origin-bound, and the iOS app enforces
+  `.pair` checks and refuses HTTP 3xx redirects.
+- **Verified, attested releases.** Releases build and publish automatically on merge with
+  `SHA256SUMS`, pinned hashes in `install-keyflap.sh`, and GitHub **Sigstore build attestations**
+  (`gh attestation verify`). Service installers stage Chrome and guard models under root-owned
+  paths and scrub wrapper environments.
 
 ## Supported agents
 
@@ -93,53 +122,58 @@ ask you.
 - [Codex CLI](docs/integrations/codex.md)
 - [Hermes Agent](docs/integrations/hermes.md) (gateway direct messages)
 
-Other agents need a hook that sends your exact words to Keyflap.
+Other agents need a host hook that forwards your verbatim prompt words to Keyflap.
 
 ## Get started
 
-**Install it with your agent.** Paste this into your agent, on the computer where Keyflap
-should run:
+**Install with your agent.** Paste this into your agent on the computer where Keyflap should run:
 
 > Install Keyflap for me. Follow https://github.com/johnpippett/keyflap/blob/main/docs/INSTALL_FOR_AGENTS.md, then give me the one command to run myself.
 
-The agent checks your computer and explains each step. Then it gives you one command, and you
-run that command yourself. The agent cannot do it for you, on purpose: it must never set up
-its own guardrails.
+The agent checks your machine, explains each step, and hands you one command to run yourself. The
+agent cannot install its own guardrails.
 
-**Or run the command yourself.** It works on a Mac with Apple silicon and on Linux. First set
-up [Tailscale](https://tailscale.com/download) on this computer and on your phone, in the same
-tailnet, with MagicDNS and HTTPS certificates turned on. On a Mac, use the standalone app from
-tailscale.com/download: the App Store app does not work with Keyflap. Then run this from your
-own account, the one your agents run as:
+**Or run the installer yourself.** Works on Linux (x86_64 and aarch64) and Apple silicon Macs.
+First install [Tailscale](https://tailscale.com/download) on this computer and your phone in the
+same tailnet with MagicDNS and HTTPS certificates enabled (on macOS, use the standalone app from
+tailscale.com/download, not the App Store app). Then run from your own user account:
 
 ```sh
 curl -fsSL https://github.com/johnpippett/keyflap/releases/latest/download/install-keyflap.sh | sudo bash
 ```
 
-The command asks for your admin password. It downloads Keyflap and checks the download
-against fingerprints in its own script. Then it installs Keyflap as separate system users, so
-an agent that runs as you cannot read Keyflap's keys, memory or browser. A guided setup
-follows in the same window. You scan a code with your phone, pick your agent and connect your
-password manager. Later, `sudo keyflap` opens the management console, and the same command
-upgrades Keyflap. To install step by step instead, read
+The script verifies the release archive against pinned SHA-256 hashes, installs Keyflap as separate
+system users, and launches guided setup to pair your phone, configure agents, and connect a password
+manager. Later, run `sudo keyflap` to open the management console, `sudo keyflap guard enable --audit`
+(or `--enforce`) to turn on the bundled ONNX intent guard, or re-run the same command to upgrade.
+For manual step-by-step installation and attestation verification, see
 [Getting started](docs/GETTING_STARTED.md).
 
-**No admin password on your Mac?** The
-[simple install](docs/integrations/simple-mac-install.md) runs Keyflap as you, without `sudo`.
-It protects less: an agent that can run commands as you can read Keyflap's files and change
-its code.
+**No admin password on your Mac?** Use the
+[simple Mac install](docs/integrations/simple-mac-install.md) to run Keyflap as your own user
+without `sudo`. It offers less isolation: an agent running as you can read Keyflap's files.
 
-**See a demo first.** The demo container has Keyflap, a test website and a browser. You
-approve in your terminal. You need podman or docker and a clone of this repository.
+### Try a demo
+
+**Intent guard demo (no containers).** From a clone of this repository, run the local Demo Bank
+prompt-injection demo to see Head A tag an injected page notice and Head B block an off-intent wire
+transfer while allowing a balance check:
+
+```sh
+pnpm demo:guard
+```
+
+**Full sign-in demo (container).** Runs Keyflap, a local test website, and a browser inside podman
+or docker with terminal approvals (see [demo/README.md](demo/README.md)):
 
 ```sh
 demo/run.sh
 ```
 
-The demo works only with its test website. For the steps, read [demo/README.md](demo/README.md).
+### Work on Keyflap
 
-**Work on Keyflap.** Contributors run it from a clone, in dev mode. You need pnpm 10 and
-Node.js 26.13.1 or newer (see [requirements](docs/GETTING_STARTED.md#requirements)):
+Contributors run from source in dev mode. You need pnpm 10 and Node.js 26.13.1 or newer (see
+[requirements](docs/GETTING_STARTED.md#requirements)):
 
 ```sh
 git clone https://github.com/johnpippett/keyflap && cd keyflap
@@ -148,96 +182,86 @@ pnpm --filter @aab/shim exec playwright install chromium
 pnpm keyflap setup --unprotected
 ```
 
-Dev mode does not keep the agent away from Keyflap's files. Do not use it for real accounts.
+Dev mode does not isolate Keyflap's files from the agent. Do not use it with real accounts.
 
 ## Platforms
 
-| | Status |
+| Platform | Status |
 |---|---|
-| Linux | Supported on x86_64 and aarch64. Service mode needs systemd 250 or newer. |
-| macOS | Supported on Apple silicon with macOS 14 or later (tested on macOS 26). Intel Macs are not supported yet. The browser runs without a window on a Mac, so you solve any human check on your phone. |
-| Phone | Any phone browser with passkeys: iOS 16+ Safari or Android Chrome. Notifications on an iPhone need iOS 16.4 or later and the page added to the Home Screen. |
-| Network | Tailscale on the computer and the phone, with MagicDNS and HTTPS certificates on. On a Mac, the standalone Tailscale app, not the App Store one. Without Tailscale, you need your own HTTPS address with a real certificate that your phone can reach. |
+| **Linux** | Supported on x86_64 and aarch64. Service mode requires systemd 250 or newer. |
+| **macOS** | Supported on Apple silicon with macOS 14 or later (tested on macOS 26). Intel Macs are not supported yet. The browser runs headless on macOS; solve human checks in the live view on your phone. |
+| **Phone (Web)** | Any phone browser with passkeys: iOS 16+ Safari or Android Chrome. iPhone notifications require iOS 16.4+ and adding the page to the Home Screen. |
+| **Phone (Native iOS)** | Branded SwiftUI app in `ios/` with Secure Enclave P-256 signing and LIVE handoff parity. Sideloads with a free Apple ID via Xcode or Linux `xtool` (no paid developer account required; polls every 2 s without push). See [ios-app.md](docs/integrations/ios-app.md). |
+| **Network** | Tailscale on computer and phone with MagicDNS and HTTPS certificates (standalone Tailscale app on macOS), or your own HTTPS origin with a valid certificate reachable from your phone. |
 
-Keyflap runs on your own computer, for one person. It is not a hosted service.
+Keyflap runs locally on your own computer for one person. It is not a hosted service.
 
 ## What Keyflap does not do
 
 - It does not solve CAPTCHAs or hide from bot detection.
-- It does not control what the agent does after it signs in.
+- Its opt-in ONNX intent guard tags prompt injections and warns or blocks off-intent actions, but
+  no classifier catches every possible prompt injection. Keep high-risk accounts gated by approval.
 - It does not send your keys or passwords to a Keyflap server. There is no Keyflap server.
 
 ## Roadmap
 
-Keyflap is early alpha. This is what was built most recently, and what comes next. The next
-steps are a plan, not a promise: the order and the timing can change. No step will make a
-[security rule](docs/ARCHITECTURE.md#5-security-invariants) weaker.
+Keyflap is early alpha. Plans can change, but no step will weaken a
+[security invariant](docs/ARCHITECTURE.md#5-security-invariants).
 
 **Built**
 
-- **Mac service mode.** Keyflap runs as separate system users on a Mac, as it does on Linux.
-  An agent that runs as you cannot read its keys or memory. The isolation tests check this on
-  a real Mac.
-- **A simple Mac install.** One installer that does not need `sudo`, for people who want to
-  try Keyflap without the full install. It says that it protects less before it installs, and
-  again in `keyflap status` and `keyflap doctor`.
-- **Setup with help from your agent.** Your agent checks your computer and gives you one
-  command. You do the steps that must stay yours: the admin password, pairing your phone,
-  giving Keyflap a vault token or a password export, and approving the first sign-in.
+- **Dual-head ONNX intent guard.** Bundled SHA-256-verified model in release tarballs with
+  `keyflap guard enable --audit|--enforce`, plus the local `pnpm demo:guard` prompt-injection demo.
+- **Native iOS approver and free sideloading.** SwiftUI app with Secure Enclave P-256 signing,
+  keep-signed-in, address-hold alerts, LIVE handoff parity, and free Apple ID sideloading via Xcode
+  or Linux `xtool`.
+- **Browser, origin, and cryptographic hardening.** Shared SSRF egress blocking, strict `https:`
+  origin enforcement, cleartext HTTP form-downgrade blocking, ML-DSA-65 local approver signatures,
+  single-use grants, and Sigstore-attested automatic releases.
+- **Mac and Linux service mode, simple Mac install, and agent-assisted setup.** Separate system
+  users with real isolation tests, plus a no-`sudo` Mac trial installer and `INSTALL_FOR_AGENTS.md`.
 
-**Next, in the coming weeks**
+**Next**
 
-- **An approval address only Keyflap controls.** Today the approval page lives at an address
-  that Tailscale serves, and other programs on your computer can change where it points.
-  Keyflap watches that setting: when it changes, Keyflap cancels pending approvals, removes your
-  paired phone and warns it, and refuses approvals until you fix the setting at the computer and
-  pair your phone again. Next, the page gets an address that only Keyflap can answer.
-- **An allow-for limit that you can change.** Today an allow-for rule lasts 24 hours at most.
-  You will be able to change that limit.
-- **A high-risk list that you can edit.** Today the list is built in. You will be able to add
-  websites, remove ones, or reset the list, at your own machine, never through the agent.
-- **Shared saved logins.** Each agent needs its own approval today. You will be able to let
-  all your agents use the same saved login, one website at a time.
+- **Keyflap-controlled approval address.** Replace the shared Tailscale Serve address with an
+  origin only Keyflap can answer (today Keyflap watches the address, cancels pending approvals, and
+  pauses if anything changes it).
+- **Configurable allow-for limit.** Customize the current 24-hour maximum allow-for window.
+- **Editable high-risk list.** Add, remove, or reset high-risk sites locally from your machine.
+- **Shared saved logins.** Optionally share one saved login across agents per website.
 
 **Later**
 
-- **Any private network, with no setup chores.** Tailscale gives the approval page its address
-  and certificate for you. With another network, such as WireGuard, you need your own domain
-  name and certificate today. Keyflap will set this up for you on any network.
-- **A phone app.** For example, to tell you each time a saved login is used. The web page is
-  the approver today, and an iOS app you build and sideload yourself works beside it,
-  without push for now.
-- **More agents, password managers and platforms.** Claude Code, Codex CLI, Hermes, Proton
-  Pass, 1Password, Linux and Mac are the first ones, not the last.
-- **Rules in an app.** You manage them in the command line today.
-- **Limits after sign-in.** Rules for what an agent may do once it is signed in.
-- **Your everyday browser.** A browser extension, so Keyflap works outside its own browser.
-- **Keys in the phone.** The phone's secure hardware holds the keys, and Keyflap only
-  passes messages.
-- **Standards.** Moving passkeys in and out with the FIDO credential exchange format, and
-  following the FIDO agent sign-in standard when it is published.
+- **Zero-chore private networking** beyond Tailscale (e.g., WireGuard without manual certs).
+- **App Store / TestFlight iOS distribution with APNs push notifications.**
+- **More agents, password managers, and platforms.**
+- **In-app rule management** alongside the CLI console.
+- **Everyday browser extension** outside Keyflap's managed browser.
+- **Phone-held passkey storage** and **FIDO credential exchange / agent sign-in standards.**
 
 Want something else? [Open an issue](https://github.com/johnpippett/keyflap/issues).
 
 ## Learn more
 
-- [Getting started](docs/GETTING_STARTED.md): all the setup steps and commands
-- [Phone approver](docs/integrations/phone-approver.md): pair and use your phone
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md): the design, the security rules and the threat model
-- [IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md): decisions and changes to the design
+- [Getting started](docs/GETTING_STARTED.md): step-by-step install, attestation checks, and commands
+- [Install for agents](docs/INSTALL_FOR_AGENTS.md): safe agent-assisted installation instructions
+- [Service mode](docs/integrations/service-mode.md): Linux and macOS OS-user isolation and admin CLI
+- [Phone approver](docs/integrations/phone-approver.md): pair and use the web approver
+- [Native iOS app](docs/integrations/ios-app.md): build and sideload the Secure Enclave iOS app
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md): design contract, security invariants, and threat model
+- [IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md): implementation decisions and deviations
 - [SECURITY.md](SECURITY.md): how to report a vulnerability
 
 ## Contributing
 
-Issues and pull requests are welcome. Before you change security code, read
-[AGENTS.md](AGENTS.md) and the
-[security invariants](docs/ARCHITECTURE.md#5-security-invariants). A change must not make
-an invariant weaker. Each invariant has an automated test. For more, read
+Issues and pull requests are welcome. Before changing security code, read [AGENTS.md](AGENTS.md)
+and the [security invariants](docs/ARCHITECTURE.md#5-security-invariants). A change must never
+weaken an invariant, and each invariant requires an automated test. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Keyflap uses the [Apache License 2.0](LICENSE). You can use, change and share it, also for
-commercial work. It comes "as is", without warranty. The authors are not responsible for
-damage that comes from its use (sections 7 and 8 of the license). You are responsible for
-how you use it and for the accounts that you connect to it.
+Keyflap uses the [Apache License 2.0](LICENSE). You can use, change, and share it, including for
+commercial work. It comes "as is", without warranty. The authors are not responsible for damage that
+comes from its use (sections 7 and 8 of the license). You are responsible for how you use it and for
+the accounts you connect to it.
