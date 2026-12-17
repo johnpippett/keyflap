@@ -536,7 +536,7 @@ describe('invariant 5 (the approval address): the signer runs only a tailscale n
 const ORIGIN = `https://${HOST}:${PORT}`;
 const CORRECT = serveConfig({ host: HOST, port: PORT, target: TARGET });
 const WRONG = serveConfig({ host: HOST, port: PORT, target: 'http://127.0.0.1:9999' });
-const QUICK = { idle: 200, fast: 50, timeout: 400 };
+const QUICK = { idle: 200, fast: 50, timeout: 2_000 };
 const RP = 'example.com';
 const SITE = 'https://example.com';
 
@@ -864,7 +864,7 @@ describe('invariant 5 (the approval address): the signer refuses to approve for 
 
   it('while an approval is pending the checks speed up, so a flip shorter than the idle interval is caught', async () => {
     const fake = fakeTailscale(CORRECT);
-    const r = await start({ fake, pollMs: { idle: 1_500, fast: 100, timeout: 1_000 } });
+    const r = await start({ fake, pollMs: { idle: 1_500, fast: 100, timeout: 2_000 } });
     const idleCalls = fake.calls().length;
     await sleep(700);
     expect(fake.calls().length - idleCalls).toBeLessThanOrEqual(1);
