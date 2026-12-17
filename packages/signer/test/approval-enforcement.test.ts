@@ -274,4 +274,57 @@ describe('signer approval enforcement', () => {
       }),
     ).toEqual({ ok: false, error: 'origin_not_within_rp_id' });
   });
+
+  it('Finding 4: enforces https: (or http: only for localhost / *.localhost) on verifiedOrigin', () => {
+    for (const badOrigin of [
+      'http://example.com',
+      'http://sub.example.com:8080',
+      'ftp://example.com',
+    ]) {
+      const cd = clientData('webauthn.get', badOrigin);
+      expect(sign(cd, signApproval(cd, { verifiedOrigin: badOrigin })), badOrigin).toEqual({
+        ok: false,
+        error: 'origin_not_within_rp_id',
+      });
+      expect(
+        handler.handle({
+          op: 'create_credential',
+          rpId: RP,
+          userHandle: 'dXNlcg',
+          clientDataJSON: clientData('webauthn.create', badOrigin),
+          approval: createApproval(clientData('webauthn.create', badOrigin), {
+            verifiedOrigin: badOrigin,
+          }),
+        }),
+        badOrigin,
+      ).toEqual({ ok: false, error: 'origin_not_within_rp_id' });
+    }
+
+    const localOrigin = 'http://rp.localhost:3000';
+    const createCd = clientData('webauthn.create', localOrigin);
+    const created = handler.handle({
+      op: 'create_credential',
+      rpId: 'rp.localhost',
+      userHandle: 'dXNlcg',
+      clientDataJSON: createCd,
+      approval: createApproval(createCd, { rpId: 'rp.localhost', verifiedOrigin: localOrigin }),
+    });
+    expect(created.ok).toBe(true);
+    const localCredId = (created as { ok: true; result: { credentialId: string } }).result
+      .credentialId;
+    const getCd = clientData('webauthn.get', localOrigin);
+    expect(
+      handler.handle({
+        op: 'sign',
+        credentialId: localCredId,
+        authenticatorData: authData('rp.localhost'),
+        clientDataJSON: getCd,
+        approval: signApproval(getCd, {
+          credentialId: localCredId,
+          rpId: 'rp.localhost',
+          verifiedOrigin: localOrigin,
+        }),
+      }).ok,
+    ).toBe(true);
+  });
 });

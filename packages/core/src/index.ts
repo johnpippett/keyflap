@@ -85,7 +85,13 @@ export {
   SessionStateRepo,
 } from './db.ts';
 export { hasUnsafeText, printable } from './display-text.ts';
-export { type Detection, detectStep, FillDriver, type FillStep } from './fill.ts';
+export {
+  type Detection,
+  detectStep,
+  FillDriver,
+  type FillStep,
+  formActionAllowed,
+} from './fill.ts';
 export { type CoreGrant, GrantBook, type GrantQuery } from './grants.ts';
 export {
   type CreateIntentGuardEvaluatorOptions,

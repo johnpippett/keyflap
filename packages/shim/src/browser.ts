@@ -6,6 +6,7 @@ import {
   chromium,
 } from 'playwright';
 import { DocumentOrigins, registerDocumentOrigins, trustedFrame } from './document-origin.ts';
+import { checkEgress, type EgressPolicy } from './egress.ts';
 import { installNativeWebAuthnBlock, type NativeWebAuthnBlock } from './native-webauthn-block.ts';
 import type { ShimWebAuthnRequest, ShimWebAuthnResult, WebAuthnHandler } from './types.ts';
 
@@ -23,6 +24,7 @@ export interface ManagedBrowserOptions {
   channel?: BrowserChannel;
   sandbox?: boolean;
   launchArgs?: string[];
+  egress?: EgressPolicy;
 }
 
 export type StorageState = Exclude<BrowserContextOptions['storageState'], string | undefined>;
@@ -53,8 +55,19 @@ export async function launchManagedBrowser(
   });
   let block: NativeWebAuthnBlock;
   const origins = new DocumentOrigins();
+  const egressPolicy = opts.egress ?? {};
+  const allowRedirect = async (url: string): Promise<boolean> => {
+    const verdict = await checkEgress(url, egressPolicy, {
+      allowWebSocket: true,
+      failOnDnsError: true,
+    }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+    return verdict.ok;
+  };
   try {
-    block = installNativeWebAuthnBlock(browser, { observe: (m) => origins.observe(m) });
+    block = installNativeWebAuthnBlock(browser, {
+      observe: (m) => origins.observe(m),
+      allowRedirect,
+    });
     registerDocumentOrigins(browser, origins);
   } catch (err) {
     await browser.close().catch(() => {});
@@ -65,16 +78,43 @@ export async function launchManagedBrowser(
 
   const newContext = async (
     onWebAuthn: WebAuthnHandler,
-    opts: NewContextOptions = {},
+    contextOpts: NewContextOptions = {},
   ): Promise<BrowserContext> => {
     if (closed) throw new Error('managed browser is closed');
     const context = await browser.newContext({
       acceptDownloads: false,
-      ...(opts.storageState ? { storageState: opts.storageState } : {}),
+      ...(contextOpts.storageState ? { storageState: contextOpts.storageState } : {}),
     });
     contexts.add(context);
     context.on('close', () => contexts.delete(context));
     try {
+      await context.route('**/*', async (route) => {
+        const url = route.request().url();
+        if (url.startsWith('data:') || url.startsWith('blob:')) {
+          await route.continue().catch(() => {});
+          return;
+        }
+        const verdict = await checkEgress(url, egressPolicy, {
+          allowWebSocket: true,
+          failOnDnsError: true,
+        }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+        if (!verdict.ok) {
+          await route.abort('accessdenied').catch(() => {});
+          return;
+        }
+        await route.continue().catch(() => {});
+      });
+      await context.routeWebSocket('**/*', async (ws) => {
+        const verdict = await checkEgress(ws.url(), egressPolicy, {
+          allowWebSocket: true,
+          failOnDnsError: true,
+        }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+        if (!verdict.ok) {
+          await ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
+          return;
+        }
+        ws.connectToServer();
+      });
       await block.cover(context);
       await context.exposeBinding(
         BINDING_NAME,

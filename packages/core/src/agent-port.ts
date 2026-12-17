@@ -9,6 +9,7 @@ import type {
   SnapshotResult,
 } from '@aab/mcp';
 import { ToolError } from '@aab/mcp';
+import { checkEgress, type EgressPolicy } from '@aab/shim';
 import { errors, type Page, type Locator as PwLocator } from 'playwright';
 import type { AgentIdentity, Broker } from './broker.ts';
 import { detectStep, FillDriver } from './fill.ts';
@@ -65,6 +66,7 @@ export interface AgentPortOptions {
   refreshCredentials?: () => Promise<void>;
   handoffs?: HandoffManager | null;
   intentGuard?: IntentGuardEvaluator | null;
+  egress?: EgressPolicy;
 }
 
 export const HANDOFF_IN_PROGRESS =
@@ -435,6 +437,7 @@ export class AgentPort implements AgentBrowserPort {
   private readonly refreshCredentials: (() => Promise<void>) | undefined;
   private readonly handoffs: HandoffManager | null;
   private readonly intentGuard: IntentGuardEvaluator | null;
+  private readonly egress: EgressPolicy;
   private readonly guardSteps: string[] = [];
   private readonly snapshotRefs = new WeakMap<Page, { url: string; refs: Map<string, string> }>();
 
@@ -450,6 +453,7 @@ export class AgentPort implements AgentBrowserPort {
     this.refreshCredentials = opts.refreshCredentials;
     this.handoffs = opts.handoffs ?? null;
     this.intentGuard = opts.intentGuard ?? null;
+    this.egress = opts.egress ?? {};
   }
 
   private removeInflight(id: number): void {
@@ -894,6 +898,10 @@ export class AgentPort implements AgentBrowserPort {
         }
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
           throw new ToolError('only http and https URLs can be opened');
+        }
+        const egressCheck = await checkEgress(parsed.href, this.egress, { failOnDnsError: false });
+        if (!egressCheck.ok) {
+          throw new ToolError(`blocked URL (${egressCheck.reason})`);
         }
         const pathLabel =
           parsed.pathname === '/' && !parsed.search

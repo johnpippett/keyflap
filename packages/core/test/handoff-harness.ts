@@ -96,6 +96,7 @@ export async function startHandoffHarness(
     approvalTimeoutMs: 30_000,
     actionTimeoutMs: 3_000,
     challengeHosts: ['captcha.localhost'],
+    egress: { allowLocalhost: true },
     startMcp: (deps) => startMcpHttpServer(deps),
     makeApprover: async ({ signer, audit, auditBefore }) => {
       const a = await PhoneApprover.start({

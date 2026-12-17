@@ -169,6 +169,8 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
         return {
           approver,
           handoffs: approver,
+          origin: approver.origin,
+          listenUrl: approver.listenUrl,
           close: async () => {
             await approver.close();
             apns?.close();
@@ -193,6 +195,10 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
     ...(opts.highRisk && opts.highRisk.length > 0 ? { highRiskDomains: opts.highRisk } : {}),
     mcpPort: opts.mcpPort,
     headless: !opts.headed,
+    egress: {
+      allowLocalhost: true,
+      ...(phone ? { blockedPorts: [phone.listen.port], blockedOrigins: [phone.origin] } : {}),
+    },
     ...(opts.passwordSource
       ? {
           passwordSource: {

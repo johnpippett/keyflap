@@ -83,6 +83,7 @@ describe('invariant 6: policy with the phone approver (allow-for line, grant, st
       passphrase: 'test-passphrase',
       trustedApproverKeys: {},
       approvalTimeoutMs: 30_000,
+      egress: { allowLocalhost: true },
       makeApprover: async ({ signer, audit, auditBefore }) => {
         approver = await PhoneApprover.start({
           dir: join(dataDir, 'approver'),

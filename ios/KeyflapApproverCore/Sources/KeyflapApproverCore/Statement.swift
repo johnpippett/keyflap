@@ -168,23 +168,35 @@ public enum ApproverEncoding {
         Base64URL.encode(SHA256Digest.hash(s))
     }
 
-    /// The id a descriptor names: `credentialId` (passkey) or `keyId` (native app).
-    public static func descriptorKeyId(_ descriptor: String) -> String? {
-        for (prefix, field) in [("aab-approver-add-v1\n", "credentialId"), ("aab-native-approver-add-v1\n", "keyId")] {
+    public struct DescriptorParts: Equatable, Sendable {
+        public let id: String
+        public let origin: String
+        public let newDevice: String
+    }
+
+    public static func parseDescriptor(_ descriptor: String) -> DescriptorParts? {
+        for (prefix, field, newDevice) in [
+            ("aab-approver-add-v1\n", "credentialId", "passkey"),
+            ("aab-native-approver-add-v1\n", "keyId", "ios-app"),
+        ] {
             if descriptor.hasPrefix(prefix),
-               let v = try? JSONParser.parse(String(descriptor.dropFirst(prefix.count))) {
-                return v[field]?.stringValue
+               let v = try? JSONParser.parse(String(descriptor.dropFirst(prefix.count))),
+               let id = v[field]?.stringValue, !id.isEmpty,
+               let origin = v["origin"]?.stringValue, !origin.isEmpty {
+                return DescriptorParts(id: id, origin: origin, newDevice: newDevice)
             }
         }
         return nil
     }
 
+    /// The id a descriptor names: `credentialId` (passkey) or `keyId` (native app).
+    public static func descriptorKeyId(_ descriptor: String) -> String? {
+        parseDescriptor(descriptor)?.id
+    }
+
     /// The approver origin a descriptor names.
     public static func descriptorOrigin(_ descriptor: String) -> String? {
-        for prefix in ["aab-approver-add-v1\n", "aab-native-approver-add-v1\n"] where descriptor.hasPrefix(prefix) {
-            return (try? JSONParser.parse(String(descriptor.dropFirst(prefix.count))))?["origin"]?.stringValue
-        }
-        return nil
+        parseDescriptor(descriptor)?.origin
     }
 }
 
@@ -222,9 +234,13 @@ public enum StatementCheck {
         case .credential(let d):
             guard d.extra.isEmpty else { throw StatementError.unknownField("display") }
             guard s.verifiedOrigin == d.verifiedOrigin else { throw fail("site") }
-            guard let host = OriginParts(d.verifiedOrigin)?.host, Self.host(host, isWithin: s.rpId) else {
+            guard let originParts = OriginParts(d.verifiedOrigin),
+                  originParts.isSecureOrigin,
+                  originParts.origin == d.verifiedOrigin,
+                  Self.host(originParts.host, isWithin: s.rpId) else {
                 throw fail("site")
             }
+            let host = originParts.host
             switch (s.kind, d.action, d.credentialType) {
             case ("webauthn.get", "sign-in", "passkey"):
                 guard s.credentialId != nil else { throw fail("credential") }
@@ -266,13 +282,22 @@ public enum StatementCheck {
                 throw fail("keep me signed in")
             }
         case .pair(let p):
-            guard s.kind == "approver.add", s.grant == nil, s.keepSignedIn == nil else { throw fail("kind") }
-            guard let descriptor else { throw fail("new phone's key") }
+            guard s.kind == "approver.add", !s.strong, s.grant == nil, s.keepSignedIn == nil else {
+                throw fail("kind")
+            }
+            guard let descriptor,
+                  let parsed = ApproverEncoding.parseDescriptor(descriptor),
+                  let originParts = OriginParts(brokerOrigin),
+                  originParts.isSecureOrigin,
+                  originParts.origin == brokerOrigin
+            else { throw fail("new phone's key") }
             guard s.clientDataHash == ApproverEncoding.sha256B64url(descriptor),
                   ApproverEncoding.checkCode(descriptor: descriptor) == p.check,
-                  ApproverEncoding.descriptorKeyId(descriptor) == s.credentialId,
-                  ApproverEncoding.descriptorOrigin(descriptor) == brokerOrigin,
-                  s.verifiedOrigin == brokerOrigin
+                  parsed.id == s.credentialId,
+                  parsed.origin == brokerOrigin,
+                  parsed.newDevice == p.newDevice,
+                  s.verifiedOrigin == brokerOrigin,
+                  s.rpId == originParts.host
             else { throw fail("new phone's key") }
         case .unknown:
             throw fail("unknown request type")

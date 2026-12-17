@@ -370,4 +370,53 @@ describe('invariant 5: a statement that differs from the card is refused', () =>
     );
     await refused(s, card(req({ binding: { ...req().binding, requestId: 'pair-1' } })));
   });
+
+  it('Finding 4: enforces https: (or http: only for localhost / *.localhost) on verifiedOrigin', async () => {
+    for (const badOrigin of [
+      'http://github.com',
+      'http://login.github.com:8080',
+      'ftp://github.com',
+    ]) {
+      const r = req({ display: { verifiedOrigin: badOrigin } });
+      await refused(statementFor(r), card(r));
+    }
+
+    const localRp = req({
+      display: { verifiedOrigin: 'http://rp.localhost:3000' },
+      binding: { ...req().binding, rpId: 'rp.localhost' },
+    });
+    await expect(
+      C.checkStatement(statementFor(localRp), card(localRp), opts()),
+    ).resolves.toBeUndefined();
+
+    const badPairOrigin = 'http://approver.example.net:8766';
+    const badPk = { credentialId: 'new-cred', x: 'x', y: 'y', rpId: 'approver.example.net' };
+    const badDesc = approverDescriptor({ ...badPk, origin: badPairOrigin });
+    const badPairStmt: ApprovalStatement = {
+      ...pairStatement(badDesc, 'new-cred'),
+      verifiedOrigin: badPairOrigin,
+      rpId: 'approver.example.net',
+    };
+    await refused(
+      badPairStmt,
+      { id: 'pair-1', kind: 'pair', check: checkCode(badDesc), newDevice: 'passkey' },
+      opts({ descriptor: badDesc, origin: badPairOrigin }),
+    );
+
+    const localOrigin = 'http://approver.localhost:8766';
+    const localPk = { credentialId: 'new-cred', x: 'x', y: 'y', rpId: 'approver.localhost' };
+    const localDesc = approverDescriptor({ ...localPk, origin: localOrigin });
+    const localPairStmt: ApprovalStatement = {
+      ...pairStatement(localDesc, 'new-cred'),
+      verifiedOrigin: localOrigin,
+      rpId: 'approver.localhost',
+    };
+    await expect(
+      C.checkStatement(
+        localPairStmt,
+        { id: 'pair-1', kind: 'pair', check: checkCode(localDesc), newDevice: 'passkey' },
+        opts({ descriptor: localDesc, origin: localOrigin }),
+      ),
+    ).resolves.toBeUndefined();
+  });
 });

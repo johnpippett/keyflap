@@ -70,6 +70,7 @@ export async function startPersistHarness(
         trustedApproverKeys: approverKey.trustEntry(),
         approvalTimeoutMs: 10_000,
         actionTimeoutMs: 3_000,
+        egress: { allowLocalhost: true },
         startMcp: (deps) => startMcpHttpServer(deps),
         ...opts.daemon,
         ...extra,

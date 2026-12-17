@@ -844,18 +844,7 @@ export class SignerHandler {
     } catch {
       throw new SignerError('bad_public_key');
     }
-    let url: URL;
-    try {
-      url = new URL(origin);
-    } catch {
-      throw new SignerError('bad_origin');
-    }
-    const local = url.hostname === 'localhost' || url.hostname.endsWith('.localhost');
-    if (
-      url.origin !== origin ||
-      !(url.protocol === 'https:' || (url.protocol === 'http:' && local)) ||
-      !rpIdOk(origin, rpId)
-    ) {
+    if (!rpIdOk(origin, rpId)) {
       throw new SignerError('bad_origin');
     }
     if (this.store.approver(credentialId) || this.store.nativeApprover(credentialId)) {
@@ -905,17 +894,8 @@ export class SignerHandler {
     } catch {
       throw new SignerError('bad_public_key');
     }
-    let url: URL;
-    try {
-      url = new URL(origin);
-    } catch {
-      throw new SignerError('bad_origin');
-    }
-    const local = url.hostname === 'localhost' || url.hostname.endsWith('.localhost');
-    if (
-      url.origin !== origin ||
-      !(url.protocol === 'https:' || (url.protocol === 'http:' && local))
-    ) {
+    const host = originHost(origin);
+    if (!host) {
       throw new SignerError('bad_origin');
     }
     const key = { keyId, x, y, origin, userVerification: 'biometry' as const };
@@ -935,7 +915,7 @@ export class SignerHandler {
       const s = approval.statement;
       if (s.kind !== 'approver.add') throw new SignerError('approval_kind_mismatch');
       if (s.credentialId !== keyId) throw new SignerError('approval_credential_mismatch');
-      if (s.rpId !== url.hostname || s.verifiedOrigin !== origin) {
+      if (s.rpId !== host || s.verifiedOrigin !== origin) {
         throw new SignerError('approval_rp_mismatch');
       }
       if (s.clientDataHash !== sha256B64url(descriptor)) {
@@ -1019,11 +999,18 @@ export function validPassword(p: unknown): p is string {
   return typeof p === 'string' && p.length >= 4 && p.length <= 1024 && !p.includes('\u0000');
 }
 
+function isLocalhost(host: string): boolean {
+  return host === 'localhost' || host.endsWith('.localhost');
+}
+
 function originHost(origin: unknown): string | null {
   if (typeof origin !== 'string') return null;
   try {
     const url = new URL(origin);
-    return url.origin === origin ? url.hostname : null;
+    if (url.origin !== origin) return null;
+    if (url.protocol === 'https:') return url.hostname;
+    if (url.protocol === 'http:' && isLocalhost(url.hostname)) return url.hostname;
+    return null;
   } catch {
     return null;
   }

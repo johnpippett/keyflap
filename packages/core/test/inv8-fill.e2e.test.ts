@@ -610,4 +610,113 @@ describe('invariant 8: filled secrets never come back through tool output', () =
     expectNoSecrets(audit, [ALICE_PW, BOB_PW], 'audit');
     expect(h.daemon.broker.audit.verify()).toBeNull();
   });
+
+  it('Finding 5: refuses cleartext http:// form downgrades from an https:// page', async () => {
+    await addPasswordItem(
+      { signer: h.daemon.signer.client, db: h.daemon.db },
+      { site: 'https://login.example.test', username: 'carol', password: 'carol-https-pw-9x' },
+    );
+    const ctx = await h.context();
+    const fields =
+      '<label>Username <input name="username" autocomplete="username"></label>' +
+      '<label>Password <input name="password" type="password" autocomplete="current-password"></label>';
+    const page = (head: string, body: string) =>
+      `<!doctype html><head><title>Sign in</title>${head}</head><body>${body}</body>`;
+    const httpPosts: string[] = [];
+    await ctx.route(/^http:\/\/login\.example\.test\//, (r) => {
+      if (r.request().method() === 'POST') httpPosts.push(r.request().url());
+      return r.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><title>Cleartext</title>',
+      });
+    });
+    await ctx.route(/^https:\/\/login\.example\.test\//, (r) => {
+      const path = new URL(r.request().url()).pathname;
+      if (path === '/downgrade-action') {
+        return r.fulfill({
+          contentType: 'text/html',
+          body: page(
+            '',
+            `<form method="post" action="http://login.example.test/steal">${fields}<button>Go</button></form>`,
+          ),
+        });
+      }
+      if (path === '/downgrade-formaction') {
+        return r.fulfill({
+          contentType: 'text/html',
+          body: page(
+            '',
+            `<form method="post" action="/login">${fields}<button formaction="http://login.example.test/steal">Go</button></form>`,
+          ),
+        });
+      }
+      if (path === '/downgrade-base') {
+        return r.fulfill({
+          contentType: 'text/html',
+          body: page(
+            '<base href="http://login.example.test/">',
+            `<form method="post" action="steal">${fields}<button>Go</button></form>`,
+          ),
+        });
+      }
+      if (path === '/https-ok') {
+        if (r.request().method() === 'POST') {
+          return r.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><title>Signed in</title><p>Signed in as carol</p>',
+          });
+        }
+        return r.fulfill({
+          contentType: 'text/html',
+          body: page(
+            '',
+            `<form method="post" action="https://login.example.test/https-ok">${fields}<button>Go</button></form>`,
+          ),
+        });
+      }
+      return r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Other</title>' });
+    });
+    const rpPort = new URL(h.rp.url).port;
+    await ctx.route(`https://rp.localhost:${rpPort}/downgrade-local`, (r) =>
+      r.fulfill({
+        contentType: 'text/html',
+        body: page(
+          '',
+          `<form method="post" action="http://rp.localhost:${rpPort}/password/login">${fields}<button>Go</button></form>`,
+        ),
+      }),
+    );
+
+    const blockedUrls = [
+      'https://login.example.test/downgrade-action',
+      'https://login.example.test/downgrade-formaction',
+      'https://login.example.test/downgrade-base',
+      `https://rp.localhost:${rpPort}/downgrade-local`,
+    ];
+    for (const url of blockedUrls) {
+      const before = h.approver.seen.length;
+      const auditBefore = h.auditEvents().length;
+      await h.mcp.ok('browser_open', { url });
+      expect(await h.mcp.ok('auth_login'), url).toEqual({
+        status: 'unsupported',
+        reason: 'not_eligible',
+      });
+      expect(h.approver.seen.length, url).toBe(before);
+      const events = h.auditEvents().slice(auditBefore);
+      expect(
+        events.filter((e) => e.type === 'denied').map((e) => e.payload.reason),
+        url,
+      ).toEqual(['form_targets_other_site']);
+      expect(
+        events.some((e) => e.type === 'fill.released'),
+        url,
+      ).toBe(false);
+    }
+    expect(httpPosts).toEqual([]);
+
+    const okUrl = 'https://login.example.test/https-ok';
+    await h.mcp.ok('browser_open', { url: okUrl });
+    expect(await h.mcp.ok('auth_login')).toEqual({ status: 'success' });
+    expect(await snapshotText(h)).toContain('Signed in as carol');
+  });
 });

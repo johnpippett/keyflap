@@ -8,6 +8,14 @@ export {
   type StorageState,
 } from './browser.ts';
 export { type TrustedFrame, trustedFrame } from './document-origin.ts';
+export {
+  checkEgress,
+  checkEgressUrlSync,
+  classifyIpAddress,
+  type DnsLookup,
+  type EgressPolicy,
+  type EgressVerdict,
+} from './egress.ts';
 export * from './encoding.ts';
 export {
   installNativeWebAuthnBlock,

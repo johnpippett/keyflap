@@ -65,6 +65,7 @@ export async function startHarness(
     trustedApproverKeys: approverKey.trustEntry(),
     approvalTimeoutMs: 10_000,
     onSignerLog: (l) => signerLog.push(l),
+    egress: { allowLocalhost: true },
     ...(opts.launchArgs ? { launchArgs: opts.launchArgs } : {}),
     ...opts.daemon,
   });

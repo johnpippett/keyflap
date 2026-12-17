@@ -3,7 +3,7 @@ import type { ElementHandle, Page, Locator as PwLocator } from 'playwright';
 import type { FillPerformResult, FillStepKind, FillTarget } from './broker.ts';
 import type { HumanCheck } from './challenge.ts';
 import type { PasswordRow } from './db.ts';
-import { checkOriginUrl, registrableDomain, verifiedOriginOfPage } from './origin.ts';
+import { checkOriginUrl, isLocalhost, registrableDomain, verifiedOriginOfPage } from './origin.ts';
 
 const LOGIN_PASSWORD_CSS = 'input[type="password" i]:not([autocomplete~="new-password" i])';
 const OTP_CSS = 'input[autocomplete~="one-time-code" i]:not([type="hidden" i])';
@@ -58,8 +58,26 @@ async function baseUrl(page: Page): Promise<string | null> {
   }
 }
 
+export function formActionAllowed(actionUrl: URL, pageOriginUrl: URL, domain: string): boolean {
+  const pageIsHttpLocalhost =
+    pageOriginUrl.protocol === 'http:' && isLocalhost(pageOriginUrl.hostname);
+  const protocolOk =
+    actionUrl.protocol === 'https:' ||
+    (actionUrl.protocol === 'http:' && pageIsHttpLocalhost && isLocalhost(actionUrl.hostname));
+  if (!protocolOk) return false;
+  return registrableDomain(actionUrl.hostname) === domain;
+}
+
 async function formSubmitsTo(page: Page, field: PwLocator, domain: string): Promise<boolean> {
   if ((await field.getAttribute('form', { timeout: 1000 })) !== null) return false;
+  const pageOrigin = verifiedOriginOfPage(page);
+  if (!pageOrigin.ok) return false;
+  let pageOriginUrl: URL;
+  try {
+    pageOriginUrl = new URL(pageOrigin.origin);
+  } catch {
+    return false;
+  }
   const base = await baseUrl(page);
   if (base === null) return false;
   const targets: (string | null)[] = [];
@@ -89,8 +107,7 @@ async function formSubmitsTo(page: Page, field: PwLocator, domain: string): Prom
     } catch {
       return false;
     }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-    if (registrableDomain(url.hostname) !== domain) return false;
+    if (!formActionAllowed(url, pageOriginUrl, domain)) return false;
   }
   return true;
 }
