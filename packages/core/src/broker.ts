@@ -43,7 +43,7 @@ import {
   rpIdAllowedForHost,
   verifiedOriginFromFrame,
 } from './origin.ts';
-import { type EffectivePolicy, PolicyStore } from './policy.ts';
+import { type DefaultPolicyMode, type EffectivePolicy, PolicyStore } from './policy.ts';
 import { Deny, parseCreateOptions, parseGetOptions } from './webauthn-options.ts';
 
 export interface SignerPort {
@@ -104,6 +104,7 @@ export interface BrokerOptions {
   approvalTimeoutMs?: number;
   intentTtlMs?: number;
   highRiskDomains?: readonly string[];
+  defaultPolicy?: DefaultPolicyMode;
   keepSignedIn?: KeepSignedInHooks;
 }
 
@@ -218,7 +219,10 @@ export class Broker {
     });
     this.credentials = new CredentialRepo(opts.db);
     this.requests = new RequestRepo(opts.db);
-    this.policy = new PolicyStore(opts.db, { now: this.now });
+    this.policy = new PolicyStore(opts.db, {
+      now: this.now,
+      ...(opts.defaultPolicy ? { defaultMode: opts.defaultPolicy } : {}),
+    });
     this.agents = new AgentRegistry(opts.db, { now: this.now });
     this.signer = opts.signer;
     this.approver = opts.approver;
@@ -538,13 +542,14 @@ export class Broker {
   ): EffectivePolicy {
     this.checkAgent(agent);
     const pol = this.policy.resolve(agent.id, o);
-    if (pol.matched.length > 0) {
+    if (pol.matched.length > 0 || pol.mode === 'deny') {
       this.audit.append('policy', {
         requestId,
         agentId: agent.id,
         verifiedOrigin: o.origin,
         mode: pol.mode,
         ...(pol.allowForMs !== null ? { allowForMs: pol.allowForMs } : {}),
+        ...(pol.defaultDeny ? { defaultDeny: true } : {}),
         rules: pol.matched,
       });
     }

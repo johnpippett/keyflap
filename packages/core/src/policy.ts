@@ -4,6 +4,7 @@ import { MAX_GRANT_MS } from '@aab/signer/approval';
 import { isLocalhost, registrableDomain } from './origin.ts';
 
 export type PolicyMode = 'deny' | 'ask' | 'ask-strong' | 'allow-for';
+export type DefaultPolicyMode = 'ask' | 'deny';
 export type RuleMode = PolicyMode | 'none';
 export const RULE_MODES: readonly RuleMode[] = ['deny', 'ask', 'ask-strong', 'allow-for', 'none'];
 
@@ -35,6 +36,7 @@ export interface EffectivePolicy {
   allowForMs: number | null;
   sessionTtlMs: number | null;
   matched: { pattern: string; agentId: string }[];
+  defaultDeny?: boolean;
 }
 
 export const DEFAULT_POLICY: EffectivePolicy = {
@@ -122,11 +124,19 @@ export function resolvePolicy(
   rules: readonly PolicyRule[],
   agentId: string,
   target: { origin: string; host: string },
+  defaultMode: DefaultPolicyMode = 'ask',
 ): EffectivePolicy {
   const hits = rules.filter(
     (r) => (r.agentId === agentId || r.agentId === ALL_AGENTS) && patternMatches(r.pattern, target),
   );
-  if (hits.length === 0) return { ...DEFAULT_POLICY, matched: [] };
+  if (hits.length === 0) {
+    return {
+      ...DEFAULT_POLICY,
+      mode: defaultMode,
+      matched: [],
+      ...(defaultMode === 'deny' ? { defaultDeny: true } : {}),
+    };
+  }
   let mode: PolicyMode | null = null;
   let allowForMs: number | null = null;
   let sessionTtlMs: number | null = null;
@@ -146,12 +156,14 @@ export function resolvePolicy(
       allowForMs = Math.min(allowForMs ?? Number.POSITIVE_INFINITY, r.allowForMs as number);
     }
   }
-  const finalMode = mode ?? 'ask';
+  const defaultedDeny = mode === null && defaultMode === 'deny';
+  const finalMode = mode ?? defaultMode;
   return {
     mode: finalMode,
     allowForMs: finalMode === 'allow-for' ? allowForMs : null,
     sessionTtlMs,
     matched: hits.map((r) => ({ pattern: r.pattern, agentId: r.agentId })),
+    ...(defaultedDeny ? { defaultDeny: true } : {}),
   };
 }
 
@@ -204,10 +216,15 @@ export interface RuleUpdate {
 export class PolicyStore {
   private readonly db: DatabaseSync;
   private readonly now: () => number;
+  readonly defaultMode: DefaultPolicyMode;
 
-  constructor(db: DatabaseSync, opts: { now?: () => number } = {}) {
+  constructor(
+    db: DatabaseSync,
+    opts: { now?: () => number; defaultMode?: DefaultPolicyMode } = {},
+  ) {
     this.db = db;
     this.now = opts.now ?? Date.now;
+    this.defaultMode = opts.defaultMode ?? 'ask';
   }
 
   list(agentId?: string): PolicyRule[] {
@@ -247,7 +264,7 @@ export class PolicyStore {
   }
 
   resolve(agentId: string, target: { origin: string; host: string }): EffectivePolicy {
-    return resolvePolicy(this.allForResolve(), agentId, target);
+    return resolvePolicy(this.allForResolve(), agentId, target, this.defaultMode);
   }
 
   get(pattern: string, agentId: string): PolicyRule | null {

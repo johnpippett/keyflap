@@ -581,12 +581,19 @@ export class SessionPersistence {
       ]);
       let ttl: number | null = null;
       let highRisk = false;
+      let anyAllowed = false;
+      let anyDefaultDeny = false;
       for (const seen of origins) {
         const c = canonicalOrigin(seen);
         if (!c) continue;
         const { origin, host } = c;
         const pol = this.policy.resolve(agentId, { origin, host });
-        if (pol.mode === 'deny') return { reason: 'deny' };
+        if (pol.mode === 'deny') {
+          if (!pol.defaultDeny) return { reason: 'deny' };
+          anyDefaultDeny = true;
+        } else {
+          anyAllowed = true;
+        }
         if (
           pol.mode === 'ask-strong' ||
           isHighRisk(host, this.highRisk) ||
@@ -596,6 +603,7 @@ export class SessionPersistence {
         if (pol.sessionTtlMs !== null)
           ttl = ttl === null ? pol.sessionTtlMs : Math.min(ttl, pol.sessionTtlMs);
       }
+      if (anyDefaultDeny && !anyAllowed) return { reason: 'deny' };
       if (highRisk && !this.optins.has(agentId, site)) return { reason: 'highRisk' };
       if (ttl !== null) {
         const live = siteClocks.some((c) => c.startedAt + ttl > now);

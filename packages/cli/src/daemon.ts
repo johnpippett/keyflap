@@ -42,6 +42,7 @@ export interface DaemonCliOptions {
   highRisk?: string[];
   passwordSource?: PasswordSourceCli | null;
   ephemeralBrowser?: boolean;
+  defaultDeny?: boolean;
   passphrase?: string;
   intentGuard?: IntentGuardConfig;
 }
@@ -197,6 +198,7 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
     passphrase,
     ...approverOpts,
     ...(opts.highRisk && opts.highRisk.length > 0 ? { highRiskDomains: opts.highRisk } : {}),
+    ...(opts.defaultDeny ? { defaultPolicy: 'deny' as const } : {}),
     mcpPort: opts.mcpPort,
     headless: !opts.headed,
     egress: {
@@ -314,6 +316,9 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
   );
   if (daemon.intentGuard) {
     log(`  ${label('intent guard: ')} ${daemon.intentGuard.mode}`);
+  }
+  if (opts.defaultDeny) {
+    log(`  ${label('policy:       ')} default-deny (allowlist only)`);
   }
   const pauseState = await daemon.signer.client.pauseStatus().catch(() => null);
   if (pauseState?.paused) {

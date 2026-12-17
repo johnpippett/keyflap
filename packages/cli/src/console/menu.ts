@@ -36,7 +36,9 @@ export type Field =
       kind: 'choice';
       key: string;
       question: string;
-      options: readonly (readonly [string, string])[];
+      options:
+        | readonly (readonly [string, string])[]
+        | ((s: Snapshot | null) => readonly (readonly [string, string])[]);
     }
   | { kind: 'agent'; key: string; question: string };
 
@@ -49,12 +51,18 @@ export type Answers = Readonly<Record<string, Answer>>;
 
 export type Action =
   | { kind: 'show'; label: string; argv: Argv }
-  | { kind: 'list'; label: string; argv: Argv; none: string; rows(json: unknown): string[] }
+  | {
+      kind: 'list';
+      label: string;
+      argv: Argv;
+      none: string | ((s: Snapshot | null) => string);
+      rows(json: unknown): string[];
+    }
   | {
       kind: 'pick';
       label: string;
       argv: Argv;
-      none: string;
+      none: string | ((s: Snapshot | null) => string);
       choices(json: unknown): Choice[];
     }
   | {
@@ -73,12 +81,17 @@ export interface Section {
   actions: readonly Action[];
 }
 
-function list<T>(label: string, l: Listing<T>, keep: (t: T) => boolean = () => true): Action {
+function list<T>(
+  label: string,
+  l: Listing<T>,
+  keep: (t: T) => boolean = () => true,
+  none: string | ((s: Snapshot | null) => string) = l.none,
+): Action {
   return {
     kind: 'list',
     label,
     argv: l.argv,
-    none: l.none,
+    none,
     rows: (json) => l.parse(json).filter(keep).map(l.label),
   };
 }
@@ -88,7 +101,7 @@ function pick<T>(
   l: Listing<T>,
   o: {
     keep?: (t: T) => boolean;
-    none?: string;
+    none?: string | ((s: Snapshot | null) => string);
     argv: (t: T) => Argv;
     confirm: (t: T) => string;
   },
@@ -125,12 +138,19 @@ const SITE: Field = {
   required: true,
 };
 
-const MODES = [
-  ['ask', 'Ask every time (the default)'],
-  ['ask-strong', 'Ask on the phone with Face ID or a PIN'],
-  ['allow-for', 'After one approval, no prompts for a while'],
-  ['deny', 'Never sign in here'],
-] as const;
+const modesFor = (s: Snapshot | null) =>
+  [
+    [
+      'ask',
+      s?.defaultDeny ? 'Ask every time (allowlist this site)' : 'Ask every time (the default)',
+    ],
+    ['ask-strong', 'Ask on the phone with Face ID or a PIN'],
+    ['allow-for', 'After one approval, no prompts for a while'],
+    ['deny', s?.defaultDeny ? 'Never sign in here (the default)' : 'Never sign in here'],
+  ] as const;
+
+const rulesNone = (s: Snapshot | null) =>
+  s?.defaultDeny ? 'No rules: every sign-in is denied (--default-deny).' : RULES.none;
 
 const MODE_WORDS: Record<string, string> = {
   ask: 'ask every time',
@@ -224,16 +244,19 @@ export const SECTIONS: readonly Section[] = [
   },
   {
     title: 'Sign-in rules',
-    intro: () => 'Every sign-in asks by default. A rule changes that for one site.',
+    intro: (s) =>
+      s.defaultDeny
+        ? 'Every sign-in is denied by default (--default-deny). Add a rule to allowlist a site.'
+        : 'Every sign-in asks by default. A rule changes that for one site.',
     actions: [
-      list('See them', RULES),
+      list('See them', RULES, undefined, rulesNone),
       {
         kind: 'form',
         label: 'Set a rule',
         fields: [
           SITE,
           { kind: 'agent', key: 'agent', question: 'For which agent?' },
-          { kind: 'choice', key: 'mode', question: 'What should happen?', options: MODES },
+          { kind: 'choice', key: 'mode', question: 'What should happen?', options: modesFor },
           {
             kind: 'text',
             key: 'for',
@@ -260,6 +283,7 @@ export const SECTIONS: readonly Section[] = [
         },
       },
       pick('Remove one', RULES, {
+        none: rulesNone,
         argv: (r) => ['policy', 'remove', r.site, ...scopeArgs(r.agentId)],
         confirm: (r) => `Remove the rule ${ruleWords(r)}?`,
       }),

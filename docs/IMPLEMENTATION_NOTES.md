@@ -3,6 +3,33 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Global allowlist-only policy mode (`--default-deny`, 2026-12-16)
+
+- **Default stays `ask`; opt-in `deny`.** `resolvePolicy` and `PolicyStore` take an optional
+  `defaultMode: 'ask' | 'deny'` (default `'ask'`). When `'deny'`, any origin with no matching
+  mode-setting rule resolves to `deny` (before credential lookup, intent check, or prompt).
+  TTL-only rules (`mode: 'none'`) leave the mode unset and therefore still fall back to
+  `defaultMode` (`deny`), so setting `--session-ttl` on a site never accidentally allowlists it.
+  Explicit rules (`keyflap policy set <site> --ask | --ask-strong | --allow-for DUR`) allowlist
+  that site on the next request without restarting the daemon, and strictest-wins still applies
+  among matching rules (`deny > ask-strong > ask > allow-for`), with the built-in high-risk list
+  continuing to enforce `ask-strong` on top.
+- **Applies across all broker surfaces.** `Broker`, `HandoffManager`, and `SessionPersistence`
+  all share `broker.policy`, so `--default-deny` denies passkey `create`/`get`, password+TOTP
+  fills, `browser_handoff`, and saved-session restores for unlisted sites. `resolvePolicy` marks
+  default-deny fallback with `defaultDeny: true` (including when only a TTL-only rule matched),
+  which distinguishes it from an explicit `--deny` rule: `Broker.checkPolicy` audits
+  `defaultDeny: true` on the `policy` event before `denied {reason: 'policy_deny'}`, and
+  `SessionPersistence.verdictFor` keeps a site whose allowlist rule is narrower than the site
+  (an exact origin or subdomain) as long as at least one checked origin is allowlisted and none
+  is explicitly denied.
+- **Configuration boundary.** Dev mode exposes `keyflap daemon --unprotected --default-deny`;
+  service mode exposes `install.sh --default-deny` (Linux and macOS), which writes
+  `"defaultPolicy": "deny"` to the root-owned `core.json` (read by `parseCoreConfig`, passed to
+  `startDaemon`, and surfaced in `sudo keyflap policy list` and `sudo keyflap status`). Keeping
+  the default in root-owned config rather than SQLite matches `highRisk`, `browser.persist`, and
+  `intentGuard`.
+
 ## Browser egress, HTTPS origin, form downgrade, and iOS parity hardening (2026-12-10)
 
 - **Managed browser SSRF and egress policy (`packages/shim/src/egress.ts`, `packages/shim/src/browser.ts`, `packages/shim/src/native-webauthn-block.ts`, `packages/core/src/agent-port.ts`, `packages/core/src/daemon.ts`).** `AgentPort.open()` and `launchManagedBrowser()` now enforce one shared `EgressPolicy`: loopback IPs (`127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, embedded IPv4 forms), link-local (`169.254.0.0/16`, `fe80::/10`), multicast/reserved ranges, Keyflap's own MCP/approver ports and approver origin, and DNS resolutions to those ranges are blocked. Redirects (including multi-hop 3xx chains) are intercepted at the CDP `Fetch.requestPaused` (`redirectedRequestId`) layer because Playwright `context.route` does not re-fire on HTTP redirects. `localhost` / `*.localhost` is blocked by default in `launchManagedBrowser()`, `startDaemon()`, and `runCoreService()`, and enabled only via explicit `allowLocalhost` (set in dev mode `runDaemon()` and test harnesses); `blockPrivateNetworks` optionally blocks RFC1918, CGNAT (`100.64.0.0/10`), and IPv6 ULA (`fc00::/7`).

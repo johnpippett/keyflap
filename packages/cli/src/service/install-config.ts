@@ -109,6 +109,7 @@ export function installConfig(
       xvfb: { type: 'string' },
       'xvfb-display': { type: 'string' },
       'ephemeral-browser': { type: 'boolean' },
+      'default-deny': { type: 'boolean' },
     },
   });
   if (values['proton-pass-sha256'] !== undefined && !values['proton-pass-bin']) {
@@ -134,6 +135,7 @@ export function installConfig(
     ...(values.xvfb ? { xvfbBin: values.xvfb } : {}),
     ...(xd !== undefined ? { xvfbDisplay: Number(xd) } : {}),
     ...(values['ephemeral-browser'] === true ? { ephemeralBrowser: true } : {}),
+    ...(values['default-deny'] === true ? { defaultDeny: true } : {}),
     approverOrigin: values['approver-origin'],
     ...(values['approver-listen'] ? { approverListen: values['approver-listen'] } : {}),
     tls: values.tls === true,

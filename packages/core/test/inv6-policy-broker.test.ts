@@ -313,6 +313,66 @@ describe('invariant 6: policy at the broker (deny, allow-for grants, ask-strong)
     expect(approver.seen.length).toBe(n + 1);
   });
 
+  it('defaultPolicy: deny blocks unlisted origins and TTL-only rules until explicitly allowlisted', async () => {
+    const ddBroker = new Broker({
+      db,
+      signer: port,
+      approver,
+      highRiskDomains: ['bank.example.net'],
+      defaultPolicy: 'deny',
+    });
+    const ddGet = (agent = A1) =>
+      ddBroker.handleWebAuthn(
+        {
+          kind: 'get',
+          frame: frame(),
+          mediation: null,
+          options: { challenge: bytes(32), rpId: 'example.com' },
+        },
+        agent,
+      );
+    const n0 = approver.seen.length;
+    expect(await ddGet(A1)).toEqual({ ok: false, name: 'NotAllowedError' });
+    expect(approver.seen.length).toBe(n0);
+    expect(lastDenied()).toBe('policy_deny');
+    const polEvent = events()
+      .filter((e) => e.type === 'policy')
+      .at(-1);
+    expect(polEvent?.p).toMatchObject({
+      agentId: A1.id,
+      verifiedOrigin: ORIGIN,
+      mode: 'deny',
+      defaultDeny: true,
+      rules: [],
+    });
+
+    ddBroker.policy.set('example.com', ALL_AGENTS, { sessionTtlMs: 60_000 });
+    expect(await ddGet(A1)).toEqual({ ok: false, name: 'NotAllowedError' });
+    expect(approver.seen.length).toBe(n0);
+    expect(lastDenied()).toBe('policy_deny');
+    const ttlPolEvent = events()
+      .filter((e) => e.type === 'policy')
+      .at(-1);
+    expect(ttlPolEvent?.p).toMatchObject({
+      agentId: A1.id,
+      verifiedOrigin: ORIGIN,
+      mode: 'deny',
+      defaultDeny: true,
+      rules: [{ pattern: 'example.com', agentId: ALL_AGENTS }],
+    });
+
+    ddBroker.policy.set(ORIGIN, A1.id, { mode: 'ask' });
+    expect((await ddGet(A1)).ok).toBe(true);
+    expect(approver.seen.length).toBe(n0 + 1);
+    expect(await ddGet(A2)).toEqual({ ok: false, name: 'NotAllowedError' });
+    expect(approver.seen.length).toBe(n0 + 1);
+
+    ddBroker.policy.remove(ORIGIN, A1.id);
+    expect(await ddGet(A1)).toEqual({ ok: false, name: 'NotAllowedError' });
+    expect(approver.seen.length).toBe(n0 + 1);
+    expect(ddBroker.audit.verify()).toBeNull();
+  });
+
   it('registration always asks, even under allow-for', async () => {
     broker.policy.set('example.com', ALL_AGENTS, { mode: 'allow-for', allowForMs: 60_000 });
     const res = await broker.handleWebAuthn(

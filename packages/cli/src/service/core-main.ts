@@ -126,6 +126,7 @@ export async function runCoreService(
         };
       },
       ...(cfg.highRisk.length > 0 ? { highRiskDomains: cfg.highRisk } : {}),
+      ...(cfg.defaultPolicy ? { defaultPolicy: cfg.defaultPolicy } : {}),
       mcpHost: cfg.mcp.host,
       mcpPort: cfg.mcp.port,
       headless: display === null,
@@ -180,7 +181,9 @@ export async function runCoreService(
     passwordSource: cfg.passwordSource?.kind ?? null,
     onPause: () => phone.cancelAll('broker_paused'),
   });
-  registerCliAdminOps(ops, daemon.db, cfg.dataDir);
+  registerCliAdminOps(ops, daemon.db, cfg.dataDir, {
+    ...(cfg.defaultPolicy ? { defaultPolicy: cfg.defaultPolicy } : {}),
+  });
   ops.register('approver.pair', async () => {
     const ps = await daemon.signer.client.pauseStatus();
     if (ps.paused) {
@@ -235,6 +238,9 @@ export async function runCoreService(
   );
   if (daemon.intentGuard) {
     log(`  intent guard:  ${daemon.intentGuard.mode}`);
+  }
+  if (cfg.defaultPolicy === 'deny') {
+    log('  policy:        default-deny (allowlist only)');
   }
   const pauseState = await daemon.signer.client.pauseStatus().catch(() => null);
   if (pauseState?.paused) {

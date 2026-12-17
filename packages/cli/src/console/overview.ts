@@ -14,6 +14,7 @@ export interface Snapshot {
   passwords: number;
   passwordSource: string | null;
   address: AddressSummary | null;
+  defaultDeny?: boolean;
 }
 
 export type AddressWords = (state: AddressState) => { line: string; fix: string | null };
@@ -45,6 +46,7 @@ export function parseStatus(text: string, words: AddressWords): Snapshot {
       ? (raw as AddressState)
       : { kind: 'unwatched' };
   const source = core.passwordSource;
+  const defaultDeny = (json as { defaultPolicy?: unknown } | null)?.defaultPolicy === 'deny';
   const w = words(state);
   return {
     phones: count(signer.approvers, 'phone'),
@@ -57,6 +59,7 @@ export function parseStatus(text: string, words: AddressWords): Snapshot {
       line: w.line,
       fix: w.fix,
     },
+    ...(defaultDeny ? { defaultDeny: true } : {}),
   };
 }
 

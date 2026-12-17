@@ -187,6 +187,7 @@ usage: sudo ./install.sh --approver-origin URL [options]        (from a release 
                             Xvfb on root's PATH, else /usr/bin/Xvfb; it must be root-only)
   --headless                run the managed browser headless instead of on Xvfb
   --ephemeral-browser       don't save the agents' browser sessions across restarts
+  --default-deny            deny every site unless allowlisted with `keyflap policy set`
   --node-tarball FILE       use this node-v26.14.0-linux-*.tar.xz (still checksum-verified;
                             default: the one in the release tarball, else download it)
   --node-dir DIR            copy this Node 26 install instead (offline/tests; you vouch for it)
@@ -202,7 +203,7 @@ bundle='' user=${SUDO_USER:-} origin='' listen='' tls_cert='' tls_key='' mcp_por
 apns_key='' apns_key_id='' apns_team_id='' apns_bundle_id='' apns_sandbox=0 apns_generic=0
 high_risk=() password_source='' no_password_source=0 pp_vault='' pp_vault_set=0 pp_bin='' xvfb='' headless=0
 op_vault='' op_vault_set=0 op_bin='' op_token_file='' tailscale_bin=''
-node_tarball='' node_dir='' browsers_dir='' start=1 ephemeral=0
+node_tarball='' node_dir='' browsers_dir='' start=1 ephemeral=0 default_deny=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     --bundle) bundle=${2:?}; shift 2 ;;
@@ -233,6 +234,7 @@ while [[ $# -gt 0 ]]; do
     --node-dir) node_dir=${2:?}; shift 2 ;;
     --browsers-dir) browsers_dir=${2:?}; shift 2 ;;
     --ephemeral-browser) ephemeral=1; shift ;;
+    --default-deny) default_deny=1; shift ;;
     --no-start) start=0; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown option $1" ;;
@@ -735,6 +737,7 @@ fi
 [[ -n $tailscale_bin ]] && cfg_args+=(--tailscale-bin "$tailscale_bin")
 [[ -n $xvfb ]] && cfg_args+=(--xvfb "$xvfb")
 [[ $ephemeral -eq 1 ]] && cfg_args+=(--ephemeral-browser)
+[[ $default_deny -eq 1 ]] && cfg_args+=(--default-deny)
 "$NODE" --disable-warning=ExperimentalWarning /opt/keyflap/app/packages/cli/src/service/install-config.ts "${cfg_args[@]}"
 chmod 0644 /etc/keyflap/core.json /etc/keyflap/signer.json /etc/keyflap/approver.json
 # systemd binds the approver's listener (keyflap-approver.socket): an IP address and port.
