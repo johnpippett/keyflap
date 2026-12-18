@@ -12,19 +12,8 @@ import { ToolError } from '@aab/mcp';
 import type { SignedApproval } from '@aab/signer/approval';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentPort, GUARD_INJECTION_BANNER } from '../src/agent-port.ts';
-import {
-  AgentRegistry,
-  DIRECT_COOLDOWN_LADDER_MS,
-  DIRECT_PAUSED_UNTIL,
-  type IntentMode,
-} from '../src/agents.ts';
-import {
-  Broker,
-  DIRECT_BURST_MAX,
-  DIRECT_BURST_WINDOW_MS,
-  DIRECT_INTENT_TEXT,
-  type SignerPort,
-} from '../src/broker.ts';
+import { AgentRegistry, type IntentMode } from '../src/agents.ts';
+import { Broker, type SignerPort } from '../src/broker.ts';
 import { openDb } from '../src/db.ts';
 import type { IntentGuardEvaluator } from '../src/guard.ts';
 import type { ActiveIntentGuardMode } from '../src/guard-contract.ts';
@@ -73,7 +62,7 @@ class FakeApprover implements Approver {
   }
 }
 
-function fakeSigner(): SignerPort {
+function fakeSigner(overrides: Partial<SignerPort> = {}): SignerPort {
   let seq = 0;
   return {
     createCredential: async () => ({
@@ -90,6 +79,7 @@ function fakeSigner(): SignerPort {
       until: Date.now() + 60_000,
     }),
     dropGrant: async () => ({ dropped: true }),
+    ...overrides,
   };
 }
 
@@ -133,9 +123,10 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       approved: true,
       approval: makeWebAuthnApproval(req, now),
     });
+    const signer = fakeSigner();
     const broker = new Broker({
       db,
-      signer: fakeSigner(),
+      signer,
       approver,
       now: () => now,
       approvalTimeoutMs: 5_000,
@@ -146,6 +137,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       dbPath,
       db,
       broker,
+      signer,
       registry,
       approver,
       getNow: () => now,
@@ -204,7 +196,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
 
     expect((await s.broker.handleWebAuthn(createReq(), directAgent)).ok).toBe(true);
     expect(s.approver.seen).toHaveLength(1);
-    expect(s.approver.seen[0]?.display.intentText).toBe(DIRECT_INTENT_TEXT);
+    expect(s.approver.seen[0]?.display.intentText).toBe('Direct MCP request (no prompt hook)');
     expect(s.approver.seen[0]?.display.allowForMs).toBeUndefined();
     expect(s.approver.seen[0]?.binding.grant).toBeUndefined();
     expect(s.approver.seen[0]?.policy.tier).toBe('ask-strong');
@@ -230,7 +222,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       reason: 'user_verification_required',
     });
 
-    s.advance(DIRECT_BURST_WINDOW_MS + 1);
+    s.advance(600_001);
     s.approver.handler = (req) => ({
       approved: true,
       approval: makeWebAuthnApproval(req, s.getNow(), { strong: false }),
@@ -243,6 +235,88 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     expect(JSON.parse(lastStrongDenied?.payload_json ?? '{}')).toMatchObject({
       reason: 'strong_not_signed',
     });
+
+    s.db.close();
+  });
+
+  it('direct-mode Broker.fill (password + TOTP) forces strong UV and resets cooldown only after signer succeeds', async () => {
+    const s = setup();
+    const hookAgent = s.registry.add('hook-fill', { intentMode: 'hook' });
+    const directAgent = s.registry.add('direct-fill', { intentMode: 'direct' });
+    s.broker.credentials.insertPassword({
+      itemId: 'item-totp-1',
+      domain: 'example.com',
+      username: 'alice',
+      hasTotp: true,
+      now: s.getNow(),
+    });
+    s.broker.policy.set(ORIGIN, directAgent.id, { mode: 'allow-for', allowForMs: 600_000 });
+
+    const releasedFields: string[] = [];
+    const fillTarget = () => ({
+      origin: { origin: ORIGIN, host: 'rp.example.com' },
+      first: 'password' as const,
+      async perform(ctx: {
+        release: (field: 'password' | 'totp') => Promise<string>;
+      }): Promise<{ outcome: 'success' }> {
+        releasedFields.push(await ctx.release('password'), await ctx.release('totp'));
+        return { outcome: 'success' };
+      },
+    });
+
+    expect(await s.broker.fill(hookAgent, fillTarget())).toBe('denied');
+    expect(s.approver.seen).toHaveLength(0);
+
+    expect(await s.broker.fill(directAgent, fillTarget())).toBe('success');
+    expect(releasedFields).toEqual(['s3cr3t', 's3cr3t']);
+    expect(s.approver.seen).toHaveLength(1);
+    expect(s.approver.seen[0]?.display).toMatchObject({
+      intentText: 'Direct MCP request (no prompt hook)',
+      credentialType: 'password+totp',
+    });
+    expect(s.approver.seen[0]?.display.allowForMs).toBeUndefined();
+    expect(s.approver.seen[0]?.policy.tier).toBe('ask-strong');
+    expect(s.broker.audit.all().filter((r) => r.event_type === 'grant.created')).toEqual([]);
+
+    const origRelease = s.signer.releaseSecret;
+    const origSign = s.signer.sign;
+    const origCreate = s.signer.createCredential;
+
+    s.broker.recordDirectStrike(directAgent.id, 'approval_user_denied');
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(1);
+    s.advance(600_001);
+
+    s.signer.releaseSecret = async () => {
+      throw new Error('user_not_verified');
+    };
+    expect(await s.broker.fill(directAgent, fillTarget())).toBe('denied');
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(1);
+
+    s.advance(600_001);
+    s.signer.createCredential = async () => {
+      throw new Error('user_not_verified');
+    };
+    expect((await s.broker.handleWebAuthn(createReq(), directAgent)).ok).toBe(false);
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(1);
+
+    s.signer.createCredential = origCreate;
+    s.advance(600_001);
+    expect((await s.broker.handleWebAuthn(createReq(), directAgent)).ok).toBe(true);
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(0);
+
+    s.broker.recordDirectStrike(directAgent.id, 'approval_user_denied');
+    s.advance(600_001);
+    s.signer.sign = async () => {
+      throw new Error('user_not_verified');
+    };
+    expect((await s.broker.handleWebAuthn(getReq(), directAgent)).ok).toBe(false);
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(1);
+
+    s.signer.releaseSecret = origRelease;
+    s.signer.sign = origSign;
+    s.advance(600_001);
+    expect(await s.broker.fill(directAgent, fillTarget())).toBe('success');
+    expect(s.registry.cooldownState(directAgent.id)?.strikes).toBe(0);
 
     s.db.close();
   });
@@ -273,16 +347,16 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       approval: makeWebAuthnApproval(req, s.getNow()),
     });
     expect((await s.broker.handleWebAuthn(getReq(), directAgent)).ok).toBe(true);
-    expect(s.approver.seen).toHaveLength(DIRECT_BURST_MAX);
+    expect(s.approver.seen).toHaveLength(3);
 
     const fourth = await s.broker.handleWebAuthn(getReq(), directAgent);
     expect(fourth.ok).toBe(false);
-    expect(s.approver.seen).toHaveLength(DIRECT_BURST_MAX);
+    expect(s.approver.seen).toHaveLength(3);
     expect(s.broker.directBlock(directAgent.id)?.reason).toBe('rate_limited');
 
-    s.advance(DIRECT_BURST_WINDOW_MS + 1);
+    s.advance(600_001);
     expect((await s.broker.handleWebAuthn(getReq(), directAgent)).ok).toBe(true);
-    expect(s.approver.seen).toHaveLength(DIRECT_BURST_MAX + 1);
+    expect(s.approver.seen).toHaveLength(4);
     s.db.close();
   });
 
@@ -299,7 +373,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     expect((await s.broker.handleWebAuthn(getReq(), a)).ok).toBe(false);
     expect(s.registry.cooldownState(a.id)).toEqual({
       strikes: 1,
-      cooldownUntil: s.getNow() + DIRECT_COOLDOWN_LADDER_MS[0],
+      cooldownUntil: s.getNow() + 60_000,
       pausedUntil: null,
     });
 
@@ -308,12 +382,12 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     expect(s.approver.seen).toHaveLength(seenBefore);
     expect(s.registry.cooldownState(a.id)?.strikes).toBe(1);
 
-    s.advance(DIRECT_BURST_WINDOW_MS + 1);
+    s.advance(600_001);
     denyNext('timeout');
     expect((await s.broker.handleWebAuthn(getReq(), a)).ok).toBe(false);
     expect(s.registry.cooldownState(a.id)).toEqual({
       strikes: 2,
-      cooldownUntil: s.getNow() + DIRECT_COOLDOWN_LADDER_MS[1],
+      cooldownUntil: s.getNow() + 300_000,
       pausedUntil: null,
     });
 
@@ -346,7 +420,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     });
     const reg3 = new AgentRegistry(db3, { now: () => now3 });
 
-    now3 += DIRECT_COOLDOWN_LADDER_MS[1] + DIRECT_BURST_WINDOW_MS;
+    now3 += 300_000 + 600_000;
     approver3.handler = (req) => ({ approved: true, approval: makeWebAuthnApproval(req, now3) });
     expect((await broker3.handleWebAuthn(getReq(), a)).ok).toBe(true);
     expect(reg3.cooldownState(a.id)).toEqual({
@@ -356,9 +430,9 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     });
 
     approver3.handler = () => ({ approved: false, reason: 'user_denied' });
-    const expectedMs = [...DIRECT_COOLDOWN_LADDER_MS];
+    const expectedMs = [60_000, 300_000, 900_000, 3_600_000] as const;
     for (let strike = 1; strike <= 4; strike++) {
-      now3 += DIRECT_BURST_WINDOW_MS + 1;
+      now3 += 600_001;
       expect((await broker3.handleWebAuthn(getReq(), a)).ok).toBe(false);
       expect(reg3.cooldownState(a.id)).toEqual({
         strikes: strike,
@@ -368,12 +442,12 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       now3 += expectedMs[strike - 1] as number;
     }
 
-    now3 += DIRECT_BURST_WINDOW_MS + 1;
+    now3 += 600_001;
     expect((await broker3.handleWebAuthn(getReq(), a)).ok).toBe(false);
     expect(reg3.cooldownState(a.id)).toEqual({
       strikes: 5,
       cooldownUntil: null,
-      pausedUntil: DIRECT_PAUSED_UNTIL,
+      pausedUntil: Number.MAX_SAFE_INTEGER,
     });
     expect(broker3.directBlock(a.id)).toEqual({ reason: 'agent_paused' });
 
@@ -442,7 +516,7 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
     };
     const res = await handoffs.request(session, 500);
     expect(res).toEqual({ status: 'expired' });
-    expect(notified).toEqual([DIRECT_INTENT_TEXT]);
+    expect(notified).toEqual(['Direct MCP request (no prompt hook)']);
     expect(s.registry.cooldownState(a.id)?.strikes).toBe(1);
     handoffs.close();
     s.db.close();
@@ -528,6 +602,17 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
 
     const modeOk = (mode: IntentMode) => s.registry.setIntentMode(a.id, mode);
     expect(modeOk('hook')).toBe(true);
+    expect(s.registry.resume(a.id).resumed).toBe(true);
+    await expect(port.open(`${ORIGIN}/next`)).rejects.toThrow(/no live user intent/);
+    expect(headBCalls).toBe(0);
+    const lastHeadB = s.broker.audit
+      .all()
+      .filter((r) => r.event_type === 'guard.head_b')
+      .at(-1);
+    expect(JSON.parse(lastHeadB?.payload_json ?? '{}')).toMatchObject({
+      decision: 'BLOCK',
+      reason: 'no_live_intent',
+    });
     s.db.close();
   });
 });

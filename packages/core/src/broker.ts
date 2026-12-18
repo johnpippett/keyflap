@@ -640,6 +640,7 @@ export class Broker {
             this.signer.releaseSecret({ itemId: item.signer_ref, field, approval: auth.approval }),
           );
           if (typeof value !== 'string' || value.length === 0) throw new Deny('bad_secret');
+          if (direct && auth.by === 'approval') this.resetDirectCooldown(agent.id);
           this.audit.append('fill.released', { requestId, itemId: item.id, field });
           return value;
         },
@@ -942,7 +943,6 @@ export class Broker {
         use: 'window',
       };
     }
-    if (direct) this.resetDirectCooldown(agent.id);
     return { by: 'approval', approval, offered, keep };
   }
 
@@ -1393,6 +1393,7 @@ export class Broker {
         approval: auth.approval,
       }),
     );
+    if (direct && auth.by === 'approval') this.resetDirectCooldown(agent.id);
 
     this.requests.update(requestId, { status: 'completed', now: this.now() });
     this.audit.append('passkey.signed', {
@@ -1439,7 +1440,7 @@ export class Broker {
       }
     }
 
-    const { intent, intentId } = this.resolveIntent(agent, requestId);
+    const { intent, direct, intentId } = this.resolveIntent(agent, requestId);
     const clientDataJSON = buildClientDataJSON(
       'webauthn.create',
       b64url.encode(opts.challenge),
@@ -1479,6 +1480,7 @@ export class Broker {
       clientDataJSON: b64url.encode(clientDataJSON),
       approval,
     });
+    if (direct) this.resetDirectCooldown(agent.id);
     const credentialId = b64url.decode(created.credentialId);
     const x = b64url.decode(created.publicKey.x);
     const y = b64url.decode(created.publicKey.y);

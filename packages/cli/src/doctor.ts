@@ -142,6 +142,7 @@ function claudeChecks(
   insp: ClaudeInspection,
   o: {
     activeAgents: AgentInfo[];
+    directOnly?: boolean;
     denyDir: string;
     home: string;
     tokenFile: (agentId: string) => string | null;
@@ -179,6 +180,8 @@ function claudeChecks(
       detail: `MCP server in ${insp.mcp.where} (${insp.mcp.auth === 'headersHelper' ? 'token via keyflap mcp-headers' : 'Authorization header'})`,
     });
   }
+  const hasHook = insp.hookAgents.length > 0 || insp.hookViaPnpm;
+  if (o.directOnly && !hasHook) return checks;
   const active = new Set(o.activeAgents.filter((a) => !a.revoked).map((a) => a.id));
   const live = insp.hookAgents.filter((id) => active.has(id));
   if (insp.hookViaPnpm) {
@@ -499,15 +502,12 @@ async function devChecks(ctx: DevDoctorContext, read: UserRead): Promise<Check[]
     denyDir: dataDir,
     home: ctx.home,
   });
-  if (
-    !hasOnlyDirectAgents(agents) ||
-    insp.mcp !== null ||
-    insp.hookAgents.length > 0 ||
-    insp.hookViaPnpm
-  ) {
+  const onlyDirect = hasOnlyDirectAgents(agents);
+  if (!onlyDirect || insp.mcp !== null || insp.hookAgents.length > 0 || insp.hookViaPnpm) {
     checks.push(
       ...claudeChecks(insp, {
         activeAgents: agents,
+        directOnly: onlyDirect,
         denyDir: dataDir,
         home: ctx.home,
         sys,
@@ -644,7 +644,10 @@ export function passwordToolCheck(
       };
 }
 
-async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise<Check[]> {
+async function serviceChecks(
+  ctx: ServiceDoctorContext,
+  read: UserRead,
+): Promise<{ checks: Check[]; agents: AgentInfo[] | null }> {
   const { sys, paths, admin } = ctx;
   const m = requireServiceManager(sys.platform);
   const checks: Check[] = [{ id: 'mode', status: 'ok', detail: `service mode (${m.kind})` }];
@@ -712,7 +715,7 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
     }
   };
   let mcpPort = 8765;
-  let agents: AgentInfo[] = [];
+  let agents: AgentInfo[] | null = null;
   if (root) {
     const sig = await call<{ approvers: number; address?: AddressState }>(
       paths.signerAdminSocket,
@@ -789,8 +792,8 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
               ? { intentMode: a.intentMode }
               : {}),
         }))
-      : [];
-    const active = agents.filter((a) => !a.revoked);
+      : null;
+    const active = (agents ?? []).filter((a) => !a.revoked);
     checks.push(
       active.length > 0
         ? {
@@ -853,17 +856,14 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
       denyDir: paths.hookDir,
       home: ctx.home,
     });
-    if (
-      !hasOnlyDirectAgents(agents) ||
-      insp.mcp !== null ||
-      insp.hookAgents.length > 0 ||
-      insp.hookViaPnpm
-    ) {
+    const onlyDirect = hasOnlyDirectAgents(agents ?? []);
+    if (!onlyDirect || insp.mcp !== null || insp.hookAgents.length > 0 || insp.hookViaPnpm) {
       checks.push(
         ...claudeChecks(insp, {
           activeAgents: root
-            ? agents
+            ? (agents ?? [])
             : insp.hookAgents.map((id) => ({ id, name: id, revoked: false })),
+          directOnly: onlyDirect,
           denyDir: paths.hookDir,
           home: ctx.home,
           sys,
@@ -939,20 +939,25 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
       checks.push({ id, status: 'skip', detail: 'needs root (sudo keyflap doctor)' });
     }
   }
-  return checks;
+  return { checks, agents };
 }
 
 export async function runChecks(ctx: DoctorContext): Promise<DoctorReport> {
   const refused: string[] = [];
   const read = userReader(ctx.sys, ctx.owner, refused);
-  const checks = ctx.mode === 'dev' ? await devChecks(ctx, read) : await serviceChecks(ctx, read);
+  let checks: Check[];
   let agents: AgentInfo[] | null = null;
   if (ctx.mode === 'dev') {
+    checks = await devChecks(ctx, read);
     try {
       agents = ctx.local.agents();
     } catch {
       agents = null;
     }
+  } else {
+    const svc = await serviceChecks(ctx, read);
+    checks = svc.checks;
+    agents = svc.agents;
   }
   checks.push(
     ...hostChecks({
