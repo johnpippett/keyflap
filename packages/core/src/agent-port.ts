@@ -11,7 +11,7 @@ import type {
 import { ToolError } from '@aab/mcp';
 import { checkEgress, type EgressPolicy } from '@aab/shim';
 import { errors, type Page, type Locator as PwLocator } from 'playwright';
-import type { AgentIdentity, Broker } from './broker.ts';
+import type { AgentIdentity, Broker, DirectBlock } from './broker.ts';
 import { detectStep, FillDriver } from './fill.ts';
 import type { IntentGuardEvaluator } from './guard.ts';
 import { sanitizeGuardText } from './guard-contract.ts';
@@ -193,6 +193,19 @@ function toPlaywright(
       return page.locator(`css=${l.css}`);
     case 'ref':
       return page.getByRef(resolveRef(page, l.ref));
+  }
+}
+
+function directBlockMessage(agent: AgentIdentity, block: DirectBlock): string {
+  switch (block.reason) {
+    case 'agent_paused':
+      return `agent_paused: agent "${agent.name}" (${agent.id}) is paused after repeated denied or timed-out requests; run \`keyflap agent resume ${agent.id}\` to resume`;
+    case 'cooldown_active':
+      return `cooldown_active: wait ${block.remainingSec}s before requesting another login or handoff`;
+    case 'rate_limited':
+      return `rate_limited: direct MCP request limit reached (max 3 per 10 minutes); retry in ${block.remainingSec}s`;
+    case 'approval_pending':
+      return 'approval_pending: an approval request is already waiting on your phone';
   }
 }
 
@@ -796,6 +809,7 @@ export class AgentPort implements AgentBrowserPort {
     }
     const intent = this.broker.intents.latestLive(this.agent.id);
     if (!intent) {
+      if (this.broker.intentMode(this.agent.id) === 'direct') return;
       this.broker.audit.append('guard.head_b', {
         agentId: this.agent.id,
         origin: originCheck.origin,
@@ -923,6 +937,7 @@ export class AgentPort implements AgentBrowserPort {
         );
         const page = s.currentPage() ?? (await s.newPage());
         this.snapshotRefs.delete(page);
+        s.clearEndedCeremonies?.(page);
         const go = () =>
           page.goto(parsed.href, {
             waitUntil: 'domcontentloaded',
@@ -1172,16 +1187,47 @@ export class AgentPort implements AgentBrowserPort {
     });
   }
 
+  private async checkDirectOrExistingCeremony(
+    s: AgentSession,
+    kind: 'create' | 'get',
+    page: Page | null,
+    timeoutMs: number,
+  ): Promise<AuthOutcome | null> {
+    if (page && s.hasInflightCeremony(kind, page)) {
+      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+    }
+    const block = this.broker.directBlock(this.agent.id);
+    if (block) {
+      if (page && s.hasCeremony(kind, page)) {
+        const denyReason = this.broker.lastDenyReason(this.agent.id);
+        if (
+          denyReason === 'agent_paused' ||
+          denyReason === 'cooldown_active' ||
+          denyReason === 'rate_limited' ||
+          denyReason === 'approval_pending'
+        ) {
+          await s.waitForCeremony(kind, page, timeoutMs).catch(() => {});
+          throw new ToolError(directBlockMessage(this.agent, block));
+        }
+        return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+      }
+      throw new ToolError(directBlockMessage(this.agent, block));
+    }
+    if (page && s.hasCeremony(kind, page)) {
+      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+    }
+    return null;
+  }
+
   authLogin(opts?: { timeoutMs?: number }): Promise<AuthOutcome> {
     return this.call('auth_login', async (s, ctx) => {
       const timeoutMs = parseTimeout(opts);
       const page = s.currentPage();
+      const existing = await this.checkDirectOrExistingCeremony(s, 'get', page, timeoutMs);
+      if (existing) return existing;
       const st = await this.freshStatus(page);
       if (!page || st.origin === null || st.host === null) {
         return { status: 'unsupported', reason: 'not_eligible' };
-      }
-      if (s.hasCeremony('get', page)) {
-        return { status: await s.waitForCeremony('get', page, timeoutMs) };
       }
       const hasPasskey = st.credentials.some((c) => c.type === 'passkey');
       const hasPassword = st.credentials.some((c) => c.type === 'password');
@@ -1230,6 +1276,10 @@ export class AgentPort implements AgentBrowserPort {
         }
       }
       if (!this.handoffs) return { status: 'unsupported', reason: 'not_available' };
+      if (!this.handoffs.isOpen(this.agent.id)) {
+        const block = this.broker.directBlock(this.agent.id);
+        if (block) throw new ToolError(directBlockMessage(this.agent, block));
+      }
       return this.handoffs.request(s, handoffWaitMs(t));
     });
   }
@@ -1238,6 +1288,8 @@ export class AgentPort implements AgentBrowserPort {
     return this.call('auth_enroll_passkey', async (s) => {
       const timeoutMs = parseTimeout(opts);
       const page = s.currentPage();
+      const existing = await this.checkDirectOrExistingCeremony(s, 'create', page, timeoutMs);
+      if (existing) return existing;
       const st = this.status(page);
       if (!page || st.origin === null) return { status: 'unsupported', reason: 'not_eligible' };
       const outcome = await s.waitForCeremony('create', page, timeoutMs);

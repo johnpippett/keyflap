@@ -1,4 +1,5 @@
 import { AdminError, type AdminOps } from '@aab/signer/admin-wire';
+import { type IntentMode, isIntentMode } from './agents.ts';
 import { siteOfHost } from './browser-state.ts';
 import type { Daemon } from './daemon.ts';
 import { ALL_AGENTS_OPTIN, CredentialRepo } from './db.ts';
@@ -128,12 +129,52 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
 
   ops.register('agent.add', (p) =>
     asAdmin(() => {
-      const a = daemon.registry.add(str(p, 'name') as string);
-      audit('agent.added', { agentId: a.id, name: a.name, via: 'admin' });
-      return { id: a.id, name: a.name, token: a.token };
+      const rawMode = str(p, 'intentMode', { optional: true });
+      if (rawMode !== null && !isIntentMode(rawMode)) throw new AdminError('bad intentMode');
+      const intentMode: IntentMode = (rawMode as IntentMode | null) ?? 'hook';
+      const a = daemon.registry.add(str(p, 'name') as string, { intentMode });
+      audit('agent.added', {
+        agentId: a.id,
+        name: a.name,
+        ...(intentMode === 'direct' ? { intentMode } : {}),
+        via: 'admin',
+      });
+      return { id: a.id, name: a.name, token: a.token, intentMode };
     }),
   );
   ops.register('agent.list', () => ({ agents: daemon.registry.list() }));
+  ops.register('agent.modes', () => ({ agents: daemon.registry.listDetails() }));
+  ops.register('agent.mode', (p) =>
+    asAdmin(() => {
+      const id = str(p, 'id') as string;
+      const rawMode = str(p, 'mode', { optional: true });
+      if (rawMode === null) {
+        if (!daemon.registry.byId(id)) throw new AdminError(`no active agent with id ${id}`);
+        return { id, intentMode: daemon.registry.intentMode(id) };
+      }
+      if (!isIntentMode(rawMode)) throw new AdminError('bad intentMode');
+      if (!daemon.registry.setIntentMode(id, rawMode)) {
+        throw new AdminError(`no active agent with id ${id}`);
+      }
+      audit('agent.mode_changed', { agentId: id, intentMode: rawMode, via: 'admin' });
+      return { id, intentMode: rawMode };
+    }),
+  );
+  ops.register('agent.resume', (p) =>
+    asAdmin(() => {
+      const id = str(p, 'id') as string;
+      const res = daemon.registry.resume(id);
+      if (!res.resumed) throw new AdminError(`no active agent with id ${id}`);
+      daemon.broker.clearDirectBurst?.(id);
+      audit('agent.resumed', {
+        agentId: id,
+        wasPaused: res.wasPaused,
+        hadCooldown: res.hadCooldown,
+        via: 'admin',
+      });
+      return { id, ...res };
+    }),
+  );
   ops.register('agent.revoke', (p) =>
     asAdmin(() => {
       const id = str(p, 'id') as string;

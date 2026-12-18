@@ -10,7 +10,7 @@ import type {
 } from '@aab/approver';
 import type { Frame, Page } from 'playwright';
 import { SENSITIVE_FIELDS_CSS } from './agent-port.ts';
-import type { AgentIdentity } from './broker.ts';
+import { type AgentIdentity, DIRECT_INTENT_TEXT } from './broker.ts';
 import type { HumanCheck } from './challenge.ts';
 import type { Intent } from './intents.ts';
 import { Mailbox } from './mailbox.ts';
@@ -55,6 +55,13 @@ export interface HandoffSignInHooks<O = unknown> {
   ended(handoffId: string, outcome: HandoffEnd): void;
 }
 
+export interface DirectHandoffHooks {
+  isDirect(agentId: string): boolean;
+  block(agentId: string): { reason: string } | null;
+  recordPrompt(agentId: string): { ok: true } | { ok: false; reason: string };
+  recordOutcome(agentId: string, outcome: 'cancelled' | 'expired'): void;
+}
+
 export interface HandoffManagerOptions {
   surface: HandoffSurface | null;
   intents: { latestLive(agentId: string): Intent | undefined | null };
@@ -64,6 +71,7 @@ export interface HandoffManagerOptions {
   audit(event: string, fields: Record<string, unknown>): void;
   // biome-ignore lint/suspicious/noExplicitAny: the offer is opaque to the manager
   signIn?: HandoffSignInHooks<any>;
+  direct?: DirectHandoffHooks;
   onDone?(e: { agentId: string; origin: string; host: string }): void | Promise<void>;
   now?: () => number;
   ttlMs?: number;
@@ -359,8 +367,23 @@ export class HandoffManager {
     if (this.isDenied(agentId, at)) {
       return this.deny(agentId, cur.origin, 'policy_deny', denied);
     }
-    const intent = this.opts.intents.latestLive(agentId);
-    if (!intent) return this.deny(agentId, cur.origin, 'no_live_intent', denied);
+    const isDirect = this.opts.direct?.isDirect(agentId) === true;
+    const now = this.now();
+    let intent: Intent | undefined | null;
+    if (isDirect) {
+      const lockout = this.opts.direct?.block(agentId);
+      if (lockout) return this.deny(agentId, cur.origin, lockout.reason, denied);
+      intent = {
+        id: 'direct',
+        agentId,
+        text: DIRECT_INTENT_TEXT,
+        createdAt: now,
+        expiresAt: now,
+      };
+    } else {
+      intent = this.opts.intents.latestLive(agentId);
+      if (!intent) return this.deny(agentId, cur.origin, 'no_live_intent', denied);
+    }
     let pending = true;
     try {
       pending = this.opts.approvalPending(agentId);
@@ -368,20 +391,20 @@ export class HandoffManager {
       pending = true;
     }
     if (pending) return this.deny(agentId, cur.origin, 'approval_pending', denied);
-    const now = this.now();
     if (this.open.size >= this.limits.maxOpen) {
       return this.deny(agentId, cur.origin, 'too_many_open', denied);
     }
-    const recent = (this.pushes.get(agentId) ?? []).filter(
-      (t) => now - t < this.limits.pushWindowMs,
-    );
-    this.pushes.set(agentId, recent);
-    if (recent.length >= this.limits.pushesPerAgent) {
-      return this.deny(agentId, cur.origin, 'rate_limited', denied);
-    }
-    const cool = this.cooldown.get(agentId);
-    if (cool !== undefined && now - cool < this.limits.cooldownMs) {
-      return this.deny(agentId, cur.origin, 'cooldown', denied);
+    let recent: number[] | null = null;
+    if (!isDirect) {
+      recent = (this.pushes.get(agentId) ?? []).filter((t) => now - t < this.limits.pushWindowMs);
+      this.pushes.set(agentId, recent);
+      if (recent.length >= this.limits.pushesPerAgent) {
+        return this.deny(agentId, cur.origin, 'rate_limited', denied);
+      }
+      const cool = this.cooldown.get(agentId);
+      if (cool !== undefined && now - cool < this.limits.cooldownMs) {
+        return this.deny(agentId, cur.origin, 'cooldown', denied);
+      }
     }
     let available = false;
     try {
@@ -391,6 +414,10 @@ export class HandoffManager {
     }
     if (!available)
       return this.deny(agentId, cur.origin, 'not_available', unsupported('not_available'));
+    if (isDirect && this.opts.direct) {
+      const recorded = this.opts.direct.recordPrompt(agentId);
+      if (!recorded.ok) return this.deny(agentId, cur.origin, recorded.reason, denied);
+    }
 
     let signIn: { ok: true; offer: unknown } | { ok: false; reason: string } = {
       ok: false,
@@ -404,7 +431,7 @@ export class HandoffManager {
       }
     }
     const h = this.create(session, page, cur, intent, now, signIn.ok);
-    recent.push(now);
+    if (recent) recent.push(now);
     const logged = this.auditOrEnd(h, 'handoff.requested', {
       handoffId: h.id,
       agentId,
@@ -561,7 +588,13 @@ export class HandoffManager {
       this.lastEnded.set(h.agentId, box);
     }
     box.put({ handoffId: h.id, outcome }, now);
-    if (outcome === 'cancelled' || outcome === 'expired') this.cooldown.set(h.agentId, now);
+    if (outcome === 'cancelled' || outcome === 'expired') {
+      if (this.opts.direct?.isDirect(h.agentId)) {
+        this.opts.direct.recordOutcome(h.agentId, outcome);
+      } else {
+        this.cooldown.set(h.agentId, now);
+      }
+    }
     this.audit('handoff.ended', {
       handoffId: h.id,
       agentId: h.agentId,
