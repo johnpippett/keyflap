@@ -363,6 +363,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
           broker.approveHandoffSignIn(agent, offer, h),
         ended: (id, outcome) => broker.handoffEnded(id, outcome),
       },
+      direct: {
+        isDirect: (id) => broker.intentMode(id) === 'direct',
+        block: (id) => broker.directBlock(id),
+        recordPrompt: (id) => broker.recordDirectPrompt(id),
+        recordOutcome: (id, outcome) => broker.recordDirectStrike(id, `handoff_${outcome}`),
+      },
       onDone: async (e) => {
         sessionTtl.record(e);
         sessions.peek(e.agentId)?.markDirty();

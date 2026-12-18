@@ -5,12 +5,13 @@ import {
   type AgentListing,
   AgentRegistry,
   AuditLog,
+  type IntentMode,
   isAgentId,
   openDb,
   PersistOptins,
   SessionStateRepo,
 } from '@aab/core';
-import { type AgentHost, defaultDataDir } from './args.ts';
+import { type AgentAddHost, defaultDataDir } from './args.ts';
 
 type Out = (text: string) => void;
 
@@ -101,12 +102,22 @@ export function createAgent(
   dataDir: string,
   name: string,
   via?: string,
+  intentMode: IntentMode = 'hook',
 ): { id: string; name: string; token: string } {
   return withRegistry(dataDir, (registry, audit) => {
-    const a = registry.add(name);
-    appendAudit(audit, 'agent.added', { agentId: a.id, name: a.name, ...(via ? { via } : {}) });
+    const a = registry.add(name, { intentMode });
+    appendAudit(audit, 'agent.added', {
+      agentId: a.id,
+      name: a.name,
+      ...(intentMode === 'direct' ? { intentMode } : {}),
+      ...(via ? { via } : {}),
+    });
     return a;
   });
+}
+
+export function mcpAgentText(agent: { token: string }, mcpPort: number): string {
+  return [`http://127.0.0.1:${mcpPort}/mcp`, agent.token, ''].join('\n');
 }
 
 export function listAgents(dataDir: string): AgentListing[] {
@@ -135,13 +146,26 @@ const DEV_WARNING = [
 ];
 
 export async function agentAdd(
-  opts: { dataDir: string; name: string; mcpPort: number; host?: AgentHost; owners?: string[] },
+  opts: {
+    dataDir: string;
+    name: string;
+    mcpPort: number;
+    host?: AgentAddHost;
+    intentMode?: IntentMode;
+    owners?: string[];
+  },
   out: Out,
 ): Promise<{ id: string }> {
   const host = opts.host ?? 'claude-code';
+  const intentMode: IntentMode = opts.intentMode ?? (host === 'mcp' ? 'direct' : 'hook');
+  if (host === 'mcp') {
+    const agent = createAgent(opts.dataDir, opts.name, undefined, intentMode);
+    out(mcpAgentText(agent, opts.mcpPort));
+    return { id: agent.id };
+  }
   if (host !== 'claude-code') {
     const { codexText, hermesText } = await import('./host-config.ts');
-    const agent = createAgent(opts.dataDir, opts.name);
+    const agent = createAgent(opts.dataDir, opts.name, undefined, intentMode);
     const body =
       host === 'hermes'
         ? hermesText({
@@ -154,7 +178,7 @@ export async function agentAdd(
     out([...agentAddedText(agent), body, ...DEV_WARNING].join('\n'));
     return { id: agent.id };
   }
-  const agent = createAgent(opts.dataDir, opts.name);
+  const agent = createAgent(opts.dataDir, opts.name, undefined, intentMode);
   const { mcp, settings } = claudeCodeSnippet(agent, opts.dataDir, opts.mcpPort);
   out(
     [
@@ -211,6 +235,59 @@ export function formatAgents(agents: AgentListing[], json: boolean): string {
         .trimEnd(),
     )
     .join('\n')}\n`;
+}
+
+export function agentMode(
+  opts: { dataDir: string; id: string; mode: IntentMode | null; json: boolean },
+  out: Out,
+): boolean {
+  const res = withRegistry(opts.dataDir, (registry, audit) => {
+    if (registry.byId(opts.id) === null) return null;
+    if (opts.mode === null) {
+      return { intentMode: registry.intentMode(opts.id), updated: false };
+    }
+    if (!registry.setIntentMode(opts.id, opts.mode)) return null;
+    appendAudit(audit, 'agent.mode_changed', { agentId: opts.id, intentMode: opts.mode });
+    return { intentMode: opts.mode, updated: true };
+  });
+  if (!res) return false;
+  if (opts.json) {
+    out(`${JSON.stringify({ id: opts.id, intentMode: res.intentMode }, null, 2)}\n`);
+  } else {
+    out(
+      res.updated
+        ? `Agent ${opts.id} intent mode set to ${res.intentMode}.\n`
+        : `Agent ${opts.id} intent mode: ${res.intentMode}\n`,
+    );
+  }
+  return true;
+}
+
+export function agentResume(
+  opts: { dataDir: string; id: string; json: boolean },
+  out: Out,
+): boolean {
+  const res = withRegistry(opts.dataDir, (registry, audit) => {
+    const r = registry.resume(opts.id);
+    if (!r.resumed) return null;
+    appendAudit(audit, 'agent.resumed', {
+      agentId: opts.id,
+      wasPaused: r.wasPaused,
+      hadCooldown: r.hadCooldown,
+    });
+    return r;
+  });
+  if (!res) return false;
+  if (opts.json) {
+    out(`${JSON.stringify({ id: opts.id, ...res }, null, 2)}\n`);
+  } else {
+    out(
+      res.wasPaused || res.hadCooldown
+        ? `Resumed agent ${opts.id} (cooldown and pause cleared).\n`
+        : `Agent ${opts.id} was not paused or in cooldown.\n`,
+    );
+  }
+  return true;
 }
 
 export function agentRevoke(opts: { dataDir: string; id: string }, out: Out): boolean {

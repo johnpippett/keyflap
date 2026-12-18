@@ -137,9 +137,12 @@ function withDb<T>(
 function listAgentsSync(dataDir: string) {
   const c = coreMod as typeof import('@aab/core');
   return withDb(dataDir, (db) =>
-    new c.AgentRegistry(db)
-      .list()
-      .map((a) => ({ id: a.id, name: a.name, revoked: a.revokedAt !== null })),
+    new c.AgentRegistry(db).listDetails().map((a) => ({
+      id: a.id,
+      name: a.name,
+      revoked: a.revokedAt !== null,
+      intentMode: a.intentMode,
+    })),
   );
 }
 function auditSync(dataDir: string) {

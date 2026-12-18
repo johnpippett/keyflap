@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
-import type { AgentListing, PasswordRow } from '@aab/core';
+import type { AgentListing, IntentMode, PasswordRow } from '@aab/core';
 import { AdminCallError, adminCall } from '@aab/signer/admin-wire';
 import type { AddressState } from '@aab/signer/approver-address';
-import { claudeCodeSnippet, formatAgents, shellQuote } from '../agent.ts';
+import { claudeCodeSnippet, formatAgents, mcpAgentText, shellQuote } from '../agent.ts';
 import type { Command } from '../args.ts';
 import { formatPasswords, secretReader } from '../password.ts';
 import {
@@ -312,12 +312,17 @@ export async function runServiceCommand(
       return;
     }
     case 'agent-add': {
+      const intentMode: IntentMode = cmd.intentMode ?? (cmd.host === 'mcp' ? 'direct' : 'hook');
       const agent = await call<{ id: string; name: string; token: string }>(
         paths.adminSocket,
         'agent.add',
-        { name: cmd.name },
+        { name: cmd.name, ...(intentMode === 'direct' ? { intentMode } : {}) },
       );
       const status = await call<CoreStatus>(paths.adminSocket, 'status');
+      if (cmd.host === 'mcp') {
+        out(mcpAgentText(agent, mcpPortOf(status)));
+        return;
+      }
       if (cmd.host !== undefined && cmd.host !== 'claude-code') {
         const { agentAddedText } = await import('../agent.ts');
         const { codexText, hermesText } = await import('../host-config.ts');
@@ -361,6 +366,41 @@ export async function runServiceCommand(
     case 'agent-list': {
       const { agents } = await call<{ agents: AgentListing[] }>(paths.adminSocket, 'agent.list');
       out(formatAgents(agents, cmd.json));
+      return;
+    }
+    case 'agent-mode': {
+      const res = await call<{ id: string; intentMode: IntentMode }>(
+        paths.adminSocket,
+        'agent.mode',
+        { id: cmd.id, ...(cmd.mode !== null ? { mode: cmd.mode } : {}) },
+      );
+      if (cmd.json) {
+        out(`${JSON.stringify(res, null, 2)}\n`);
+      } else {
+        out(
+          cmd.mode === null
+            ? `Agent ${res.id} intent mode: ${res.intentMode}\n`
+            : `Agent ${res.id} intent mode set to ${res.intentMode}.\n`,
+        );
+      }
+      return;
+    }
+    case 'agent-resume': {
+      const res = await call<{
+        id: string;
+        resumed: boolean;
+        wasPaused: boolean;
+        hadCooldown: boolean;
+      }>(paths.adminSocket, 'agent.resume', { id: cmd.id });
+      if (cmd.json) {
+        out(`${JSON.stringify(res, null, 2)}\n`);
+      } else {
+        out(
+          res.wasPaused || res.hadCooldown
+            ? `Resumed agent ${res.id} (cooldown and pause cleared).\n`
+            : `Agent ${res.id} was not paused or in cooldown.\n`,
+        );
+      }
       return;
     }
     case 'agent-revoke': {

@@ -15,13 +15,29 @@ export {
   redactSnapshot,
   SENSITIVE_FIELDS_CSS,
 } from './agent-port.ts';
-export { AGENT_TOKEN_PREFIX, type AgentListing, AgentRegistry, type NewAgent } from './agents.ts';
+export {
+  AGENT_TOKEN_PREFIX,
+  type AgentCooldownState,
+  type AgentDetails,
+  type AgentListing,
+  AgentRegistry,
+  DIRECT_COOLDOWN_LADDER_MS,
+  DIRECT_PAUSE_STRIKES,
+  DIRECT_PAUSED_UNTIL,
+  type IntentMode,
+  isIntentMode,
+  type NewAgent,
+} from './agents.ts';
 export { AuditLog, type AuditRow } from './audit.ts';
 export {
   type AgentIdentity,
   Broker,
   type BrokerOptions,
   type CeremonyEvent,
+  DIRECT_BURST_MAX,
+  DIRECT_BURST_WINDOW_MS,
+  DIRECT_INTENT_TEXT,
+  type DirectBlock,
   type FillOutcome,
   type FillPerformResult,
   type FillTarget,
