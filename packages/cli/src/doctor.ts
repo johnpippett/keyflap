@@ -133,6 +133,11 @@ async function approverOriginCheck(
   };
 }
 
+function hasOnlyDirectAgents(agents: AgentInfo[]): boolean {
+  const active = agents.filter((a) => !a.revoked);
+  return active.length > 0 && active.every((a) => a.intentMode === 'direct');
+}
+
 function claudeChecks(
   insp: ClaudeInspection,
   o: {
@@ -494,16 +499,23 @@ async function devChecks(ctx: DevDoctorContext, read: UserRead): Promise<Check[]
     denyDir: dataDir,
     home: ctx.home,
   });
-  checks.push(
-    ...claudeChecks(insp, {
-      activeAgents: agents,
-      denyDir: dataDir,
-      home: ctx.home,
-      sys,
-      project: ctx.project,
-      tokenFile: (id) => join(dataDir, 'agents', `${id}.token`),
-    }),
-  );
+  if (
+    !hasOnlyDirectAgents(agents) ||
+    insp.mcp !== null ||
+    insp.hookAgents.length > 0 ||
+    insp.hookViaPnpm
+  ) {
+    checks.push(
+      ...claudeChecks(insp, {
+        activeAgents: agents,
+        denyDir: dataDir,
+        home: ctx.home,
+        sys,
+        project: ctx.project,
+        tokenFile: (id) => join(dataDir, 'agents', `${id}.token`),
+      }),
+    );
+  }
 
   const c = await ctx.chromium();
   checks.push(
@@ -747,12 +759,36 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
             fix: 'sudo keyflap setup (or sudo keyflap approver pair)',
           },
     );
-    const al = await call<{ agents: { id: string; name: string; revokedAt: number | null }[] }>(
-      paths.adminSocket,
-      'agent.list',
-    );
+    const al = await call<{
+      agents: {
+        id: string;
+        name: string;
+        revokedAt: number | null;
+        intentMode?: 'hook' | 'direct';
+      }[];
+    }>(paths.adminSocket, 'agent.list');
+    const modes = await call<{
+      agents?: { id: string; intentMode?: 'hook' | 'direct' }[];
+    }>(paths.adminSocket, 'agent.modes');
+    const modeById = new Map<string, 'hook' | 'direct'>();
+    if (modes.ok && Array.isArray(modes.v?.agents)) {
+      for (const mAgent of modes.v.agents) {
+        if (mAgent.intentMode === 'hook' || mAgent.intentMode === 'direct') {
+          modeById.set(mAgent.id, mAgent.intentMode);
+        }
+      }
+    }
     agents = al.ok
-      ? al.v.agents.map((a) => ({ id: a.id, name: a.name, revoked: a.revokedAt !== null }))
+      ? al.v.agents.map((a) => ({
+          id: a.id,
+          name: a.name,
+          revoked: a.revokedAt !== null,
+          ...(modeById.has(a.id)
+            ? { intentMode: modeById.get(a.id) }
+            : a.intentMode
+              ? { intentMode: a.intentMode }
+              : {}),
+        }))
       : [];
     const active = agents.filter((a) => !a.revoked);
     checks.push(
@@ -817,18 +853,25 @@ async function serviceChecks(ctx: ServiceDoctorContext, read: UserRead): Promise
       denyDir: paths.hookDir,
       home: ctx.home,
     });
-    checks.push(
-      ...claudeChecks(insp, {
-        activeAgents: root
-          ? agents
-          : insp.hookAgents.map((id) => ({ id, name: id, revoked: false })),
-        denyDir: paths.hookDir,
-        home: ctx.home,
-        sys,
-        project: ctx.project,
-        tokenFile: (id) => join(paths.hookDir, `agent-${id}.token`),
-      }),
-    );
+    if (
+      !hasOnlyDirectAgents(agents) ||
+      insp.mcp !== null ||
+      insp.hookAgents.length > 0 ||
+      insp.hookViaPnpm
+    ) {
+      checks.push(
+        ...claudeChecks(insp, {
+          activeAgents: root
+            ? agents
+            : insp.hookAgents.map((id) => ({ id, name: id, revoked: false })),
+          denyDir: paths.hookDir,
+          home: ctx.home,
+          sys,
+          project: ctx.project,
+          tokenFile: (id) => join(paths.hookDir, `agent-${id}.token`),
+        }),
+      );
+    }
   }
   checks.push(
     inactive.includes('core')

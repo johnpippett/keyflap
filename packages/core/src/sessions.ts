@@ -194,8 +194,13 @@ export class AgentSession {
     return [...this.filledSecrets];
   }
 
-  hasCeremony(kind: CeremonyKind, page: Page): boolean {
+  hasInflightCeremony(kind: CeremonyKind, page: Page): boolean {
     for (const c of this.inflight.values()) if (c.page === page && c.kind === kind) return true;
+    return false;
+  }
+
+  hasCeremony(kind: CeremonyKind, page: Page): boolean {
+    if (this.hasInflightCeremony(kind, page)) return true;
     return this.ended.has(this.now(), (r) => r.page === page && r.kind === kind);
   }
 
@@ -203,6 +208,10 @@ export class AgentSession {
     const page = await this.context.newPage();
     this.track(page);
     return page;
+  }
+
+  clearEndedCeremonies(page: Page): void {
+    while (this.ended.take(this.now(), (r) => r.page === page)) {}
   }
 
   private onCeremony(e: CeremonyEvent): void {
@@ -222,7 +231,9 @@ export class AgentSession {
     if (!c) return;
     this.inflight.delete(e.id);
     c.resolve(e.ok);
-    if (!c.claimed) this.ended.put({ page: c.page, kind: c.kind, ok: e.ok }, this.now());
+    if (!c.claimed && !e.blocked) {
+      this.ended.put({ page: c.page, kind: c.kind, ok: e.ok }, this.now());
+    }
   }
 
   waitForCeremony(kind: CeremonyKind, page: Page, timeoutMs: number): Promise<CeremonyOutcome> {
