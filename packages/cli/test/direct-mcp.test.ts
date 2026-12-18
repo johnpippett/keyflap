@@ -269,11 +269,60 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
         passwords: () => 1,
       },
     };
+    dSys.file(
+      '/home/u/proj/.mcp.json',
+      JSON.stringify({
+        mcpServers: {
+          keyflap: {
+            type: 'http',
+            url: 'http://127.0.0.1:8765/mcp',
+            headers: { Authorization: 'Bearer ${KEYFLAP_AGENT_TOKEN}' },
+          },
+        },
+      }),
+    );
     const devReport = await runChecks(devCtx);
     expect(devReport.ok).toBe(true);
+    expect(devReport.checks.find((c) => c.id === 'claude-mcp')?.status).toBe('ok');
     expect(
-      devReport.checks.some((c) => c.id.startsWith('claude-') || c.id.startsWith('hermes-')),
+      devReport.checks.some(
+        (c) =>
+          c.id === 'claude-hook' ||
+          c.id === 'claude-deny' ||
+          c.id.startsWith('hermes-') ||
+          c.id.startsWith('codex-'),
+      ),
     ).toBe(false);
+
+    const hookInstalledSys = new FakeSystem();
+    hookInstalledSys.dir(dDir, 0o700).dir(`${dDir}/run`).dir(`${dDir}/approver`);
+    hookInstalledSys.socket(`${dDir}/run/intent.sock`).socket(`${dDir}/run/signer.sock`);
+    hookInstalledSys.file(`${dDir}/host-token`, 'HOST', 0o600);
+    hookInstalledSys.file(
+      `${dDir}/approver/devices.json`,
+      JSON.stringify({ devices: [{ id: 'dev_1' }] }),
+      0o600,
+    );
+    hookInstalledSys.http_ = dSys.http_;
+    hookInstalledSys.file('/home/u/proj/.mcp.json', dSys.readFile('/home/u/proj/.mcp.json') ?? '');
+    hookInstalledSys.file(
+      '/home/u/proj/.claude/settings.json',
+      JSON.stringify({
+        hooks: {
+          UserPromptSubmit: [
+            {
+              hooks: [
+                { type: 'command', command: `/n /m.ts hook claude-code --agent ${AGENT_ID}` },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const withHookReport = await runChecks({ ...devCtx, sys: hookInstalledSys });
+    expect(withHookReport.checks.some((c) => c.id === 'claude-deny' && c.status === 'fail')).toBe(
+      true,
+    );
 
     const sSys = new FakeSystem();
     sSys.uid = 0;
@@ -304,8 +353,32 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
       0,
     );
     sSys.file('/etc/passwd', 'u:x:1000:1000::/home/u:/bin/bash\n');
+    sSys.dir('/home/u/.hermes/plugins/keyflap-intent', 0o700, 1000);
+    sSys.file('/home/u/.hermes/plugins/keyflap-intent/__init__.py', '', 0o600, 1000);
+    sSys.file(
+      '/home/u/.hermes/plugins/keyflap-intent/config.json',
+      JSON.stringify({ agent: AGENT_ID, owners: ['telegram:1'] }),
+      0o600,
+      1000,
+    );
+    sSys.file('/home/u/.hermes/config.yaml', 'terminal:\n  backend: local\n', 0o600, 1000);
+    sSys.file(
+      '/home/u/.codex/hooks.json',
+      JSON.stringify({
+        hooks: {
+          UserPromptSubmit: [
+            { hooks: [{ type: 'command', command: `n /m.ts hook codex --agent ${AGENT_ID}` }] },
+          ],
+        },
+      }),
+      0o600,
+      1000,
+    );
+    sSys.file('/home/u/.codex/config.toml', '', 0o600, 1000);
+    sSys.file('/home/u/proj/.mcp.json', dSys.readFile('/home/u/proj/.mcp.json') ?? '', 0o644, 1000);
     sSys.exec_ = () => ({ code: 0, stdout: 'active\n', stderr: '' });
     sSys.http_ = (url) => (url.endsWith('/mcp') ? { status: 401 } : { status: 200 });
+    let svcMode: 'direct' | 'hook' = 'direct';
     const svcCtx: ServiceDoctorContext = {
       mode: 'service',
       sys: sSys,
@@ -322,7 +395,7 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
               ? { approvers: 1, address: { kind: 'ok', checkedAt: 1 } }
               : { mcpUrl: 'http://127.0.0.1:8765/mcp', signer: 'ok' },
           'agent.list': { agents: [{ id: AGENT_ID, name: 'hermes', revokedAt: null }] },
-          'agent.modes': { agents: [{ id: AGENT_ID, intentMode: 'direct' }] },
+          'agent.modes': { agents: [{ id: AGENT_ID, intentMode: svcMode }] },
           'audit.verify': { text: 'Audit hash chain intact (5 entries).\n', intact: true },
           'password.list': { passwords: [{}] },
         };
@@ -332,5 +405,31 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
     const svcReport = await runChecks(svcCtx);
     expect(svcReport.ok).toBe(true);
     expect(svcReport.checks.filter((c) => c.status !== 'ok')).toEqual([]);
+    expect(svcReport.checks.find((c) => c.id === 'claude-mcp')?.status).toBe('ok');
+    expect(
+      svcReport.checks.some(
+        (c) =>
+          c.id === 'claude-hook' ||
+          c.id === 'claude-deny' ||
+          c.id.startsWith('hermes-') ||
+          c.id.startsWith('codex-'),
+      ),
+    ).toBe(false);
+
+    svcMode = 'hook';
+    const svcHookReport = await runChecks(svcCtx);
+    expect(svcHookReport.ok).toBe(false);
+    expect(svcHookReport.checks.some((c) => c.id === 'hermes-backend' && c.status === 'fail')).toBe(
+      true,
+    );
+    expect(svcHookReport.checks.some((c) => c.id === 'codex-deny' && c.status === 'fail')).toBe(
+      true,
+    );
+    expect(svcHookReport.checks.some((c) => c.id === 'claude-hook' && c.status === 'fail')).toBe(
+      true,
+    );
+    expect(svcHookReport.checks.some((c) => c.id === 'claude-deny' && c.status === 'fail')).toBe(
+      true,
+    );
   });
 });

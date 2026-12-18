@@ -1,12 +1,23 @@
 import { rmSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
-import { PhoneApprover } from '@aab/approver';
+import {
+  type ApprovalDecision,
+  type ApprovalRequest,
+  buildStatement,
+  PhoneApprover,
+} from '@aab/approver';
 import { startMcpHttpServer } from '@aab/mcp';
+import { approvalChallenge } from '@aab/signer/approval';
 import { startTestRp, type TestRp } from '@aab/test-rp';
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
+import {
+  type Browser,
+  type BrowserContext,
+  type CDPSession,
+  chromium,
+  type Page,
+} from 'playwright';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DIRECT_INTENT_TEXT } from '../src/broker.ts';
 import { type Daemon, startDaemon } from '../src/daemon.ts';
 import { tmpDir } from './harness.ts';
 import { connectAgent, type McpAgent, PASSPHRASE } from './mcp-harness.ts';
@@ -29,23 +40,31 @@ interface DirectPhoneSetup {
   phoneBrowser: Browser;
   phone: BrowserContext;
   phonePage: Page;
+  cdp: CDPSession;
+  authenticatorId: string;
   close(): Promise<void>;
 }
 
 async function startDirectMcpPhoneSetup(
-  opts: { uv?: boolean; pair?: boolean } = {},
+  opts: {
+    uv?: boolean;
+    pair?: boolean;
+    approverTimeoutMs?: number;
+    interceptRequest?: (req: ApprovalRequest, real: PhoneApprover) => Promise<ApprovalDecision>;
+  } = {},
 ): Promise<DirectPhoneSetup> {
   const rp = await startTestRp({ host: 'rp.localhost', userVerification: 'required' });
   const dataDir = tmpDir();
   const port = await freePort();
   const origin = `http://approver.localhost:${port}`;
   let approver: PhoneApprover | null = null;
+  const timeoutMs = opts.approverTimeoutMs ?? 25_000;
 
   const daemon = await startDaemon({
     dataDir,
     passphrase: PASSPHRASE,
     trustedApproverKeys: {},
-    approvalTimeoutMs: 30_000,
+    approvalTimeoutMs: timeoutMs + 5_000,
     actionTimeoutMs: 3_000,
     egress: { allowLocalhost: true },
     startMcp: (deps) => startMcpHttpServer(deps),
@@ -58,10 +77,21 @@ async function startDirectMcpPhoneSetup(
         onEvent: audit,
         auditBefore,
         allowInsecurePushEndpoints: true,
-        timeoutMs: 25_000,
+        timeoutMs,
       });
       const a = approver;
-      return { approver: a, close: () => a.close() };
+      const wrapped = opts.interceptRequest
+        ? {
+            request: (req: ApprovalRequest) =>
+              (
+                opts.interceptRequest as (
+                  r: ApprovalRequest,
+                  real: PhoneApprover,
+                ) => Promise<ApprovalDecision>
+              )(req, a),
+          }
+        : a;
+      return { approver: wrapped, close: () => a.close() };
     },
   });
 
@@ -74,7 +104,7 @@ async function startDirectMcpPhoneSetup(
   const phonePage = await phone.newPage();
   const cdp = await phone.newCDPSession(phonePage);
   await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
       transport: 'internal',
@@ -103,6 +133,8 @@ async function startDirectMcpPhoneSetup(
     phoneBrowser,
     phone,
     phonePage,
+    cdp,
+    authenticatorId,
     async close() {
       await mcp.close();
       await phoneBrowser.close();
@@ -151,7 +183,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const enrollPromise = setup.mcp.ok('auth_enroll_passkey');
     const enrollCard = await actOnPhone(setup, 'approve');
     expect(await enrollPromise).toEqual({ status: 'success' });
-    expect(enrollCard).toContain(DIRECT_INTENT_TEXT);
+    expect(enrollCard).toContain('Direct MCP request (no prompt hook)');
     expect(enrollCard).toContain(setup.rp.origin);
     expect(enrollCard).toContain('hermes-mcp');
     expect(enrollCard).not.toContain('allow-for');
@@ -165,7 +197,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const loginPromise = setup.mcp.ok('auth_login');
     const loginCard = await actOnPhone(setup, 'approve');
     expect(await loginPromise).toEqual({ status: 'success' });
-    expect(loginCard).toContain(DIRECT_INTENT_TEXT);
+    expect(loginCard).toContain('Direct MCP request (no prompt hook)');
     const snap = await setup.mcp.ok<{ snapshot: string }>('browser_snapshot');
     expect(snap.snapshot).toContain('Signed in as direct-alice');
     expect(setup.daemon.broker.audit.all().filter((r) => r.event_type === 'grant.created')).toEqual(
@@ -211,6 +243,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
 
     expect(setup.daemon.registry.resume(setup.mcp.agent.id).resumed).toBe(true);
     setup.daemon.broker.clearDirectBurst(setup.mcp.agent.id);
+    await setup.mcp.ok('browser_open', { url: `${setup.rp.url}account` });
     await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Log out' } });
     await setup.mcp.ok('browser_open', { url: `${setup.rp.url}login` });
     await setup.mcp.ok('browser_click', {
@@ -233,15 +266,24 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     expect(allAudit).not.toContain('direct-alice');
   });
 
-  it('rejects non-UV phone pairing/approval fail-closed for direct agent', async () => {
-    s = await startDirectMcpPhoneSetup({ uv: false, pair: false });
+  it('rejects non-UV approval from a paired phone at both approver and signer for direct agent', async () => {
+    let interceptToSigner: ((req: ApprovalRequest) => Promise<ApprovalDecision>) | null = null;
+    s = await startDirectMcpPhoneSetup({
+      uv: true,
+      pair: true,
+      approverTimeoutMs: 2_500,
+      interceptRequest: (req, real) =>
+        interceptToSigner ? interceptToSigner(req) : real.request(req),
+    });
     const setup = s;
-    await setup.phonePage.goto(setup.approver.startPairing());
-    await setup.phonePage.click('#pair-button');
-    await setup.phonePage.waitForFunction(() =>
-      document.querySelector('#status')?.textContent?.startsWith('Pairing failed'),
-    );
-    expect((await setup.daemon.signer.client.listApprovers()).approvers).toHaveLength(0);
+    const approvers = (await setup.daemon.signer.client.listApprovers()).approvers;
+    expect(approvers).toHaveLength(1);
+    const pairedCredId = approvers[0]?.credentialId as string;
+
+    await setup.cdp.send('WebAuthn.setUserVerified', {
+      authenticatorId: setup.authenticatorId,
+      isUserVerified: false,
+    });
 
     await setup.mcp.ok('browser_open', { url: `${setup.rp.url}signup` });
     await setup.mcp.ok('browser_type', {
@@ -250,7 +292,109 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
       submit: true,
     });
     await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Add a passkey' } });
+    const firstEnroll = setup.mcp.ok('auth_enroll_passkey');
+    await setup.phonePage.locator('#requests .card').first().waitFor({ timeout: 10_000 });
+    const decideRes = await setup.phonePage.evaluate(async () => {
+      const st = await (await fetch('/api/state')).json();
+      const id = st.pending[0].id;
+      const ch = await (
+        await fetch('/api/challenge', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id }),
+        })
+      ).json();
+      const dec = (str: string) =>
+        Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const enc = (b: ArrayBuffer) =>
+        btoa(String.fromCharCode(...new Uint8Array(b)))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+      const cred = (await navigator.credentials.get({
+        publicKey: {
+          challenge: dec(ch.challenge),
+          rpId: ch.rpId,
+          userVerification: 'discouraged',
+        },
+      })) as PublicKeyCredential;
+      const r = cred.response as AuthenticatorAssertionResponse;
+      const res = await fetch('/api/decide', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          decision: 'approve',
+          credential: {
+            id: cred.id,
+            response: {
+              authenticatorData: enc(r.authenticatorData),
+              clientDataJSON: enc(r.clientDataJSON),
+              signature: enc(r.signature),
+            },
+          },
+        }),
+      });
+      return { status: res.status, body: await res.json() };
+    });
+    expect(decideRes).toEqual({ status: 400, body: { error: 'user_not_verified' } });
+    expect(await firstEnroll).toEqual({ status: 'denied' });
+    expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(1);
+
+    setup.daemon.db
+      .prepare('UPDATE agents SET cooldown_until = ? WHERE id = ?')
+      .run(Date.now() - 1_000, setup.mcp.agent.id);
+    setup.daemon.broker.clearDirectBurst(setup.mcp.agent.id);
+    await setup.mcp.ok('browser_open', { url: `${setup.rp.url}account` });
+    await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Add a passkey' } });
+
+    interceptToSigner = async (req) => {
+      const statement = buildStatement(req, { userVerified: true, now: Date.now() });
+      statement.strong = true;
+      const challengeB64 = approvalChallenge(statement);
+      const rpHost = new URL(setup.phonePage.url()).hostname;
+      const webauthn = await setup.phonePage.evaluate(
+        async ({ challenge, rpId }) => {
+          const dec = (str: string) =>
+            Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), (c) =>
+              c.charCodeAt(0),
+            );
+          const enc = (b: ArrayBuffer) =>
+            btoa(String.fromCharCode(...new Uint8Array(b)))
+              .replace(/\+/g, '-')
+              .replace(/\//g, '_')
+              .replace(/=+$/, '');
+          const cred = (await navigator.credentials.get({
+            publicKey: {
+              challenge: dec(challenge),
+              rpId,
+              userVerification: 'discouraged',
+            },
+          })) as PublicKeyCredential;
+          const r = cred.response as AuthenticatorAssertionResponse;
+          return {
+            authenticatorData: enc(r.authenticatorData),
+            clientDataJSON: enc(r.clientDataJSON),
+            signature: enc(r.signature),
+          };
+        },
+        { challenge: challengeB64, rpId: rpHost },
+      );
+      return {
+        approved: true,
+        approval: { statement, approverKeyId: pairedCredId, webauthn },
+      };
+    };
+
     expect(await setup.mcp.ok('auth_enroll_passkey')).toEqual({ status: 'denied' });
+    const lastDenied = setup.daemon.broker.audit
+      .all()
+      .filter((r) => r.event_type === 'denied')
+      .at(-1);
+    expect(JSON.parse(lastDenied?.payload_json ?? '{}')).toMatchObject({
+      reason: 'signer:user_not_verified',
+    });
+    expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(1);
     expect(setup.rp.users.get('no-uv-bob')?.passkeys).toHaveLength(0);
   });
 });
