@@ -220,7 +220,12 @@ function stageRelease(rel: string): void {
   mkdirSync(join(nodeSrc, nodeName, 'bin'), { recursive: true });
   writeFileSync(
     join(nodeSrc, nodeName, 'bin', 'node'),
-    '#!/bin/sh\nexec /hostnode/bin/node "$@"\n',
+    [
+      '#!/bin/sh',
+      `if [ "$#" -eq 1 ] && { [ "$1" = --version ] || [ "$1" = -v ]; }; then printf 'v%s\\n' '${NODE_VERSION}'; exit 0; fi`,
+      'exec /hostnode/bin/node "$@"',
+      '',
+    ].join('\n'),
     {
       mode: 0o755,
     },
