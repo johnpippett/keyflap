@@ -223,6 +223,9 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     });
     const coolErr = await setup.mcp.err('auth_login');
     expect(coolErr).toMatch(/cooldown_active.*\b\d+s\b/);
+    await expect
+      .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
+      .toContain('error: NotAllowedError');
     expect(await setup.phonePage.locator('#requests .card').count()).toBe(0);
 
     setup.daemon.db
