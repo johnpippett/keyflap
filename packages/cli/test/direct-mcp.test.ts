@@ -276,7 +276,7 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
           keyflap: {
             type: 'http',
             url: 'http://127.0.0.1:8765/mcp',
-            headers: { Authorization: 'Bearer ${KEYFLAP_AGENT_TOKEN}' },
+            headers: { Authorization: `Bearer ${'${KEYFLAP_AGENT_TOKEN}'}` },
           },
         },
       }),
