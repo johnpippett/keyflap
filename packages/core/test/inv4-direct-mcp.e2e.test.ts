@@ -271,7 +271,6 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     s = await startDirectMcpPhoneSetup({
       uv: true,
       pair: true,
-      approverTimeoutMs: 2_500,
       interceptRequest: (req, real) =>
         interceptToSigner ? interceptToSigner(req) : real.request(req),
     });
@@ -338,6 +337,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
       return { status: res.status, body: await res.json() };
     });
     expect(decideRes).toEqual({ status: 400, body: { error: 'user_not_verified' } });
+    await setup.phonePage.locator('#requests .card .deny').first().click();
     expect(await firstEnroll).toEqual({ status: 'denied' });
     expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(1);
 
