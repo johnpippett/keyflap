@@ -183,6 +183,9 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const enrollPromise = setup.mcp.ok('auth_enroll_passkey');
     const enrollCard = await actOnPhone(setup, 'approve');
     expect(await enrollPromise).toEqual({ status: 'success' });
+    await expect
+      .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
+      .toContain('passkey added');
     expect(enrollCard).toContain('Direct MCP request (no prompt hook)');
     expect(enrollCard).toContain(setup.rp.origin);
     expect(enrollCard).toContain('hermes-mcp');
@@ -198,8 +201,9 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const loginCard = await actOnPhone(setup, 'approve');
     expect(await loginPromise).toEqual({ status: 'success' });
     expect(loginCard).toContain('Direct MCP request (no prompt hook)');
-    const snap = await setup.mcp.ok<{ snapshot: string }>('browser_snapshot');
-    expect(snap.snapshot).toContain('Signed in as direct-alice');
+    await expect
+      .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
+      .toContain('Signed in as direct-alice');
     expect(setup.daemon.broker.audit.all().filter((r) => r.event_type === 'grant.created')).toEqual(
       [],
     );
@@ -232,6 +236,9 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const resetLoginPromise = setup.mcp.ok('auth_login');
     await actOnPhone(setup, 'approve');
     expect(await resetLoginPromise).toEqual({ status: 'success' });
+    await expect
+      .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
+      .toContain('Signed in as direct-alice');
     expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(0);
 
     for (let i = 0; i < 5; i++) {
@@ -243,7 +250,6 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
 
     expect(setup.daemon.registry.resume(setup.mcp.agent.id).resumed).toBe(true);
     setup.daemon.broker.clearDirectBurst(setup.mcp.agent.id);
-    await setup.mcp.ok('browser_open', { url: `${setup.rp.url}account` });
     await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Log out' } });
     await setup.mcp.ok('browser_open', { url: `${setup.rp.url}login` });
     await setup.mcp.ok('browser_click', {
@@ -252,6 +258,9 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     const resumedPromise = setup.mcp.ok('auth_login');
     await actOnPhone(setup, 'approve');
     expect(await resumedPromise).toEqual({ status: 'success' });
+    await expect
+      .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
+      .toContain('Signed in as direct-alice');
     expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(0);
 
     const events = setup.daemon.broker.audit.all().map((r) => r.event_type);
