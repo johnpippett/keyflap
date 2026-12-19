@@ -1,10 +1,14 @@
 import { resolve } from 'node:path';
 import { type ParseArgsConfig, parseArgs } from 'node:util';
-import { type IntentMode, isIntentMode } from '@aab/core';
 import { defaultDataDir } from './data-dir.ts';
 import { type HermesOwner, parseOwner } from './hook-hermes.ts';
 import { SYSTEMD_MANAGER, serviceManager } from './service/manager.ts';
 import { SERVICE_PATHS } from './service/paths.ts';
+
+export type IntentMode = 'hook' | 'direct';
+function isIntentMode(v: unknown): v is IntentMode {
+  return v === 'hook' || v === 'direct';
+}
 
 export const DEFAULT_MCP_PORT = 8765;
 export const DEFAULT_APPROVER_LISTEN = { host: '127.0.0.1', port: 8766 };

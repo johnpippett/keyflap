@@ -25,9 +25,7 @@ function activeAgent(agents: AgentInfo[] | null, id: unknown): Check['status'] |
 }
 
 function isDirectAgent(agents: AgentInfo[] | null, id: unknown): boolean {
-  return (
-    agents !== null && agents.some((a) => a.id === id && !a.revoked && a.intentMode === 'direct')
-  );
+  return Boolean(agents?.some((a) => a.id === id && !a.revoked && a.intentMode === 'direct'));
 }
 
 export function hostChecks(o: {
