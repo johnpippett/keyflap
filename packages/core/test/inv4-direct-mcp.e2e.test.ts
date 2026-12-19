@@ -357,8 +357,6 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
       .prepare('UPDATE agents SET cooldown_until = ? WHERE id = ?')
       .run(Date.now() - 1_000, setup.mcp.agent.id);
     setup.daemon.broker.clearDirectBurst(setup.mcp.agent.id);
-    await setup.mcp.ok('browser_open', { url: `${setup.rp.url}account` });
-    await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Add a passkey' } });
 
     interceptToSigner = async (req) => {
       const statement = buildStatement(req, { userVerified: true, now: Date.now() });
@@ -366,7 +364,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
       const challengeB64 = approvalChallenge(statement);
       const rpHost = new URL(setup.phonePage.url()).hostname;
       const webauthn = await setup.phonePage.evaluate(
-        async ({ challenge, rpId }) => {
+        async ({ challenge, rpId, credId }) => {
           const dec = (str: string) =>
             Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), (c) =>
               c.charCodeAt(0),
@@ -380,6 +378,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
             publicKey: {
               challenge: dec(challenge),
               rpId,
+              allowCredentials: [{ type: 'public-key', id: dec(credId) }],
               userVerification: 'discouraged',
             },
           })) as PublicKeyCredential;
@@ -390,7 +389,7 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
             signature: enc(r.signature),
           };
         },
-        { challenge: challengeB64, rpId: rpHost },
+        { challenge: challengeB64, rpId: rpHost, credId: pairedCredId },
       );
       return {
         approved: true,
@@ -398,6 +397,8 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
       };
     };
 
+    await setup.mcp.ok('browser_open', { url: `${setup.rp.url}account` });
+    await setup.mcp.ok('browser_click', { target: { role: 'button', name: 'Add a passkey' } });
     expect(await setup.mcp.ok('auth_enroll_passkey')).toEqual({ status: 'denied' });
     const lastDenied = setup.daemon.broker.audit
       .all()
