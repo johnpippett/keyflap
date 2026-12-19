@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { AgentListing } from '@aab/core';
+import type { AgentListing, IntentMode } from '@aab/core';
 import {
   headersCommand as devHeadersCommand,
   hookCommand as devHookCommand,
@@ -18,6 +18,7 @@ export interface AgentInfo {
   id: string;
   name: string;
   revoked: boolean;
+  intentMode?: IntentMode;
 }
 
 export interface PairOptions {

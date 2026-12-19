@@ -8,7 +8,11 @@ CREATE TABLE IF NOT EXISTS agents (
   public_key TEXT,
   created_at INTEGER NOT NULL,
   token_hash TEXT,                   -- SHA-256 hex of the agent's bearer token (M2)
-  revoked_at INTEGER                 -- set by revoke; revoked agents never resolve (M2)
+  revoked_at INTEGER,                -- set by revoke; revoked agents never resolve (M2)
+  intent_mode TEXT NOT NULL DEFAULT 'hook' CHECK (intent_mode IN ('hook', 'direct')),
+  cooldown_strikes INTEGER NOT NULL DEFAULT 0,
+  cooldown_until INTEGER,
+  paused_until INTEGER
 );
 CREATE TABLE IF NOT EXISTS credentials (
   id TEXT PRIMARY KEY,               -- passkeys: the public WebAuthn credential id (b64url)
@@ -137,6 +141,14 @@ export function openDb(path: string): DatabaseSync {
 const ADDED_COLUMNS: { table: string; column: string; decl: string }[] = [
   { table: 'agents', column: 'token_hash', decl: 'TEXT' },
   { table: 'agents', column: 'revoked_at', decl: 'INTEGER' },
+  {
+    table: 'agents',
+    column: 'intent_mode',
+    decl: "TEXT NOT NULL DEFAULT 'hook' CHECK (intent_mode IN ('hook', 'direct'))",
+  },
+  { table: 'agents', column: 'cooldown_strikes', decl: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'agents', column: 'cooldown_until', decl: 'INTEGER' },
+  { table: 'agents', column: 'paused_until', decl: 'INTEGER' },
   { table: 'credentials', column: 'has_totp', decl: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'policies', column: 'allow_for_ms', decl: 'INTEGER' },
 ];

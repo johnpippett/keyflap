@@ -303,7 +303,7 @@ key and the database (see "Upgrading" above). It issues a fresh host token each 
   without a restart):
 
   ```sh
-  sudo keyflap agent add|list|revoke …
+  sudo keyflap agent add|list|mode|resume|revoke …   # --host mcp for hookless direct MCP; resume clears auto-pause
   sudo keyflap password add <site> [--username U] [--totp]   # secrets from a no-echo prompt
   sudo keyflap password import <file.csv> [--expect F] [--site S]... [--all]   # Apple, Chrome, Firefox, 1Password or Bitwarden CSV export
   sudo keyflap password list|remove …

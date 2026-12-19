@@ -5,6 +5,11 @@ import { type HermesOwner, parseOwner } from './hook-hermes.ts';
 import { SYSTEMD_MANAGER, serviceManager } from './service/manager.ts';
 import { SERVICE_PATHS } from './service/paths.ts';
 
+export type IntentMode = 'hook' | 'direct';
+function isIntentMode(v: unknown): v is IntentMode {
+  return v === 'hook' || v === 'direct';
+}
+
 export const DEFAULT_MCP_PORT = 8765;
 export const DEFAULT_APPROVER_LISTEN = { host: '127.0.0.1', port: 8766 };
 
@@ -61,10 +66,13 @@ export type Command =
       dataDir: string;
       name: string;
       mcpPort: number;
-      host?: AgentHost;
+      host?: AgentAddHost;
+      intentMode?: IntentMode;
       owners?: string[];
     }
   | { kind: 'agent-list'; dataDir: string; json: boolean }
+  | { kind: 'agent-mode'; dataDir: string; id: string; mode: IntentMode | null; json: boolean }
+  | { kind: 'agent-resume'; dataDir: string; id: string; json: boolean }
   | { kind: 'agent-revoke'; dataDir: string; id: string }
   | { kind: 'password-add'; dataDir: string; site: string; username: string | null; totp: boolean }
   | { kind: 'password-list'; dataDir: string; json: boolean }
@@ -139,11 +147,21 @@ export type Command =
 export const AGENT_HOSTS = ['claude-code', 'hermes', 'codex'] as const;
 export type AgentHost = (typeof AGENT_HOSTS)[number];
 
+export const AGENT_ADD_HOSTS = ['claude-code', 'hermes', 'codex', 'mcp'] as const;
+export type AgentAddHost = (typeof AGENT_ADD_HOSTS)[number];
+
 export function agentHost(v: unknown): AgentHost {
   if (typeof v === 'string' && (AGENT_HOSTS as readonly string[]).includes(v)) {
     return v as AgentHost;
   }
   throw new UsageError(`--host must be one of ${AGENT_HOSTS.join(', ')}, got "${String(v)}"`);
+}
+
+export function agentAddHost(v: unknown): AgentAddHost {
+  if (typeof v === 'string' && (AGENT_ADD_HOSTS as readonly string[]).includes(v)) {
+    return v as AgentAddHost;
+  }
+  throw new UsageError(`--host must be one of ${AGENT_ADD_HOSTS.join(', ')}, got "${String(v)}"`);
 }
 
 export type PolicyModeCli = 'deny' | 'ask' | 'ask-strong' | 'allow-for';
@@ -216,11 +234,14 @@ export const USAGE = `usage: keyflap <command> [options]
       Dev mode (daemon stopped): with --approver-origin, re-checks the approval address and
       clears a trip. Pairing itself starts with the daemon (keyflap daemon … --pair).
 
-  keyflap agent add <name> [--host claude-code|hermes|codex] [--owner PLATFORM:USER_ID]...
-                 [--data-dir DIR] [--mcp-port N]
+  keyflap agent add <name> [--host claude-code|hermes|codex|mcp] [--intent-mode hook|direct]
+                 [--owner PLATFORM:USER_ID]... [--data-dir DIR] [--mcp-port N]
       Register an agent. Prints its token once, plus the config for that agent host
-      (default Claude Code; docs/integrations/{claude-code,hermes,codex}.md).
+      (default Claude Code; --host mcp defaults to direct mode and prints only the MCP URL
+      and bearer token; docs/integrations/{claude-code,hermes,codex}.md).
   keyflap agent list [--data-dir DIR] [--json]
+  keyflap agent mode <id> [hook|direct] [--data-dir DIR] [--json]
+  keyflap agent resume <id> [--data-dir DIR] [--json]
   keyflap agent revoke <id> [--data-dir DIR]
 
   keyflap password add <site> [--username U] [--totp] [--data-dir DIR]
@@ -377,18 +398,25 @@ interface Parsed {
   positionals: string[];
 }
 
-function parse(args: string[], options: Options, positionals: number): Parsed {
+function parse(
+  args: string[],
+  options: Options,
+  positionals: number | readonly [number, number],
+): Parsed {
   let parsed: Parsed;
   try {
     parsed = parseArgs({ args, options, allowPositionals: true, strict: true }) as Parsed;
   } catch (err) {
     throw new UsageError((err as Error).message);
   }
-  if (parsed.positionals.length !== positionals) {
+  const [min, max] = typeof positionals === 'number' ? [positionals, positionals] : positionals;
+  if (parsed.positionals.length < min || parsed.positionals.length > max) {
     throw new UsageError(
-      positionals === 0
+      max === 0
         ? `unexpected argument "${parsed.positionals[0]}"`
-        : `expected ${positionals} argument(s), got ${parsed.positionals.length}`,
+        : min === max
+          ? `expected ${min} argument(s), got ${parsed.positionals.length}`
+          : `expected ${min}..${max} argument(s), got ${parsed.positionals.length}`,
     );
   }
   return parsed;
@@ -870,6 +898,7 @@ export function parseCli(argv: readonly string[]): Command {
           ...dataDirOption,
           'mcp-port': { type: 'string' },
           host: { type: 'string' },
+          'intent-mode': { type: 'string' },
           owner: { type: 'string', multiple: true },
         },
         1,
@@ -885,12 +914,19 @@ export function parseCli(argv: readonly string[]): Command {
           }
         }
       }
+      const rawIntentMode = values['intent-mode'];
+      if (rawIntentMode !== undefined && !isIntentMode(rawIntentMode)) {
+        throw new UsageError(
+          `--intent-mode must be hook or direct, got "${String(rawIntentMode)}"`,
+        );
+      }
       return {
         kind: 'agent-add',
         dataDir: dataDir(values['data-dir'] as string | undefined),
         name: positionals[0] as string,
         mcpPort: port(values['mcp-port'] as string | undefined, false),
-        ...(values.host !== undefined ? { host: agentHost(values.host) } : {}),
+        ...(values.host !== undefined ? { host: agentAddHost(values.host) } : {}),
+        ...(rawIntentMode !== undefined ? { intentMode: rawIntentMode } : {}),
         ...(owners !== undefined ? { owners } : {}),
       };
     }
@@ -902,6 +938,34 @@ export function parseCli(argv: readonly string[]): Command {
         json: values.json === true,
       };
     }
+    if (sub === 'mode') {
+      const parsed = parse(args, { ...dataDirOption, json: { type: 'boolean' } }, [1, 2]);
+      const id = parsed.positionals[0] as string;
+      const rawMode = parsed.positionals[1];
+      if (rawMode !== undefined && !isIntentMode(rawMode)) {
+        throw new UsageError(`mode must be hook or direct, got "${rawMode}"`);
+      }
+      return {
+        kind: 'agent-mode',
+        dataDir: dataDir(parsed.values['data-dir'] as string | undefined),
+        id,
+        mode: rawMode ?? null,
+        json: parsed.values.json === true,
+      };
+    }
+    if (sub === 'resume') {
+      const { values, positionals } = parse(
+        args,
+        { ...dataDirOption, json: { type: 'boolean' } },
+        1,
+      );
+      return {
+        kind: 'agent-resume',
+        dataDir: dataDir(values['data-dir'] as string | undefined),
+        id: positionals[0] as string,
+        json: values.json === true,
+      };
+    }
     if (sub === 'revoke') {
       const { values, positionals } = parse(args, dataDirOption, 1);
       return {
@@ -910,7 +974,9 @@ export function parseCli(argv: readonly string[]): Command {
         id: positionals[0] as string,
       };
     }
-    throw new UsageError(`unknown agent subcommand "${sub ?? ''}" (add, list, revoke)`);
+    throw new UsageError(
+      `unknown agent subcommand "${sub ?? ''}" (add, list, mode, resume, revoke)`,
+    );
   }
   if (cmd === 'password') {
     const [sub, ...args] = rest;
