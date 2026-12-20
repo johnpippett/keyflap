@@ -9,13 +9,13 @@ from or tightens the design. Keep this current.
   The `agents` table adds four columns:
   `intent_mode TEXT NOT NULL DEFAULT 'hook' CHECK (intent_mode IN ('hook', 'direct'))`,
   `cooldown_strikes INTEGER NOT NULL DEFAULT 0`, `cooldown_until INTEGER`, and
-  `paused_until INTEGER`. Existing agents migrate to `'hook'`. All hook-connected agents keep
+  `paused_until INTEGER`. Current agents migrate to `'hook'`. All hook-connected agents keep
   the strict out-of-band intent rule unchanged.
 - **Broker and handoff rules (`packages/core/src/broker.ts`, `packages/core/src/handoff.ts`).**
   For `direct` agents, `Broker` and `HandoffManager` do not call `IntentStore.latestLive`.
   They set `display.intentText` to the fixed broker notice `"Direct MCP request (no prompt hook)"`.
   This obeys Invariant 5 because no agent or page text enters the prompt. They also set
-  `strong = true` on every request. This uses the existing `packages/signer` fresh user
+  `strong = true` on each request. This uses the current `packages/signer` fresh user
   verification, 60 s statement lifetime, and `allow-for` rejection. This does not change
   `packages/signer`, `packages/approver`, or `ios/`. `Broker.handoffSignInOffer` returns
   `direct_strong_required` so direct-mode handoffs never issue non-strong sign-in grants.
@@ -33,7 +33,7 @@ from or tightens the design. Keep this current.
   broker blocks a direct agent, `AgentPort` returns non-secret `ToolError` guidance. The error
   reports `cooldown_active` with remaining seconds, `agent_paused` with the
   `keyflap agent resume` command, `rate_limited`, or `approval_pending`. When `intentGuard`
-  runs in `enforce` mode, `evaluateHeadA` still inspects every `browser_snapshot`.
+  runs in `enforce` mode, `evaluateHeadA` still inspects each `browser_snapshot`.
   `evaluateHeadB` does not run prompt-intent matching for `direct` agents when no prompt text
   is present.
 - **CLI and doctor (`packages/cli`).** The CLI adds `keyflap agent add <name> --host mcp`,

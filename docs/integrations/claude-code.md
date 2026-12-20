@@ -23,7 +23,7 @@ approval prompt shows words you never typed (invariant 4). Read
 **Hookless direct MCP mode (optional):** To connect over MCP without a `UserPromptSubmit`
 hook, run `keyflap agent add claude-code --host mcp`. In service mode, run
 `sudo keyflap agent add claude-code --host mcp`. The command prints only
-`http://127.0.0.1:8765/mcp` and the bearer token. Every login needs fresh user verification.
+`http://127.0.0.1:8765/mcp` and the bearer token. Each login needs fresh user verification.
 Keyflap rejects `allow-for` grants. Keyflap applies a burst limit and an escalating cooldown
 (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses the agent
 until you run `keyflap agent resume <id>`.

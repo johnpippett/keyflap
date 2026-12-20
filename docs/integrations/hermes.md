@@ -18,17 +18,17 @@ token. Add the `mcp_servers.keyflap` block to `~/.hermes/config.yaml`. Set
 `terminal.backend` setting, and no custom profile. It works with Telegram, the web UI,
 `hermes chat` CLI, and other Hermes interfaces.
 
-Every login still needs your approval with fresh user verification on your phone. Keyflap
+Each login still needs your approval with fresh user verification on your phone. Keyflap
 rejects `allow-for` grants. Keyflap limits each direct agent to 1 pending request and a
 maximum of 3 requests in 10 minutes. Consecutive denials or timeouts start an escalating
 cooldown (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses
 the agent until you run `keyflap agent resume <id>`.
 
-To change an existing agent between modes, run `keyflap agent mode <id> direct` or
+To change a registered agent between modes, run `keyflap agent mode <id> direct` or
 `keyflap agent mode <id> hook`. For `direct` agents, `keyflap doctor` does not run Hermes
 plugin or container checks.
 
-## Hook mode (optional, gateway DMs with verbatim intent)
+## Hook mode (optional, gateway direct messages with verbatim intent)
 
 Use hook mode when you want the approval card to show your own direct messages verbatim
 ([ARCHITECTURE.md section 8](../ARCHITECTURE.md#8-intent-binding)). We verified this setup

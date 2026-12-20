@@ -20,7 +20,7 @@ that never lets the model run a command outside the sandbox
 **Hookless direct MCP mode (optional):** To add Keyflap over MCP without hooks or permission
 profiles, run `keyflap agent add codex --host mcp`. In service mode, run
 `sudo keyflap agent add codex --host mcp`. The command prints only
-`http://127.0.0.1:8765/mcp` and the bearer token. Every login needs fresh user verification.
+`http://127.0.0.1:8765/mcp` and the bearer token. Each login needs fresh user verification.
 Keyflap rejects `allow-for` grants. Keyflap applies a burst limit and an escalating cooldown
 (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses the agent
 until you run `keyflap agent resume <id>`.

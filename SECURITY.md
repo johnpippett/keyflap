@@ -93,7 +93,7 @@ These are documented trade-offs, not open vulnerabilities:
 
 - **Direct MCP agents (`--host mcp`, `intent_mode = 'direct'`).** Direct agents connect
   without a host prompt hook. The approval card shows `"Direct MCP request (no prompt hook)"`
-  instead of your typed message. Every login still needs your approval with fresh user
+  instead of the message you enter. Each login still needs your approval with fresh user
   verification (`strong = true`). Keyflap rejects `allow-for` grants for direct agents.
   Keyflap limits each direct agent to 1 pending request and a maximum of 3 requests in 10
   minutes. Consecutive denials or timeouts start an escalating cooldown (`1m`, `5m`, `15m`,
