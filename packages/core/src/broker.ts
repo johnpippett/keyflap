@@ -117,7 +117,7 @@ export type CeremonyEvent =
       page: object | null;
       kind: 'create' | 'get';
       ok: boolean;
-      blocked?: boolean;
+      blocked?: true | DirectBlock;
     };
 
 export interface LoginEvent {
@@ -184,6 +184,15 @@ export type DirectBlock =
   | { reason: 'rate_limited'; remainingSec: number }
   | { reason: 'approval_pending' };
 
+class DirectApprovalDenied extends Deny {
+  readonly block: DirectBlock;
+
+  constructor(block: DirectBlock) {
+    super(block.reason);
+    this.block = block;
+  }
+}
+
 function isStrikeDenial(reason: string): boolean {
   return (
     reason === 'approval_timeout' ||
@@ -229,7 +238,6 @@ export class Broker {
   private handoffOpen: (agentId: string) => boolean = () => false;
   private readonly recentSignIns = new Map<string, string>();
   private readonly directPrompts = new Map<string, number[]>();
-  private readonly lastDenials = new Map<string, { at: number; reason: string }>();
 
   constructor(opts: BrokerOptions) {
     this.now = opts.now ?? Date.now;
@@ -262,24 +270,6 @@ export class Broker {
 
   intentMode(agentId: string): IntentMode {
     return this.agents.intentMode(agentId);
-  }
-
-  lastDenyReason(agentId: string): string | null {
-    const entry = this.lastDenials.get(agentId);
-    if (!entry) return null;
-    if (this.now() - entry.at > 60_000) {
-      this.lastDenials.delete(agentId);
-      return null;
-    }
-    return entry.reason;
-  }
-
-  private noteDenied(agentId: string, reason: string): void {
-    this.lastDenials.delete(agentId);
-    this.lastDenials.set(agentId, { at: this.now(), reason });
-    while (this.lastDenials.size > MAX_RECENT_SIGNINS) {
-      this.lastDenials.delete(this.lastDenials.keys().next().value as string);
-    }
   }
 
   directLockout(
@@ -327,9 +317,9 @@ export class Broker {
     return null;
   }
 
-  recordDirectPrompt(agentId: string): { ok: true } | { ok: false; reason: DirectBlock['reason'] } {
+  recordDirectPrompt(agentId: string): { ok: true } | ({ ok: false } & DirectBlock) {
     const block = this.directBlock(agentId);
-    if (block) return { ok: false, reason: block.reason };
+    if (block) return { ok: false, ...block };
     if (this.intentMode(agentId) !== 'direct') return { ok: true };
     const now = this.now();
     const recent = this.pruneDirectPrompts(agentId, now);
@@ -460,7 +450,7 @@ export class Broker {
       const ceremony = req.frame?.isMainFrame === true;
       if (ceremony) this.emit({ phase: 'start', id, agentId: agent.id, page, kind: reqKind });
       let result: ShimWebAuthnResult = { ok: false, name: 'NotAllowedError' };
-      let blocked = false;
+      let blocked: true | DirectBlock | undefined;
       try {
         const ran = await this.run(id, req, agent);
         result = ran.result;
@@ -474,7 +464,7 @@ export class Broker {
             page,
             kind: reqKind,
             ok: result.ok,
-            ...(blocked ? { blocked: true } : {}),
+            ...(blocked ? { blocked } : {}),
           });
         }
       }
@@ -488,7 +478,7 @@ export class Broker {
     requestId: string,
     req: ShimWebAuthnRequest,
     agent: AgentIdentity,
-  ): Promise<{ result: ShimWebAuthnResult; blocked: boolean }> {
+  ): Promise<{ result: ShimWebAuthnResult; blocked?: true | DirectBlock }> {
     const origin = verifiedOriginFromFrame(req.frame);
     const verifiedOrigin = origin.ok ? origin.origin : null;
     const kind = req.kind === 'create' ? 'passkey.create' : 'passkey.get';
@@ -507,15 +497,14 @@ export class Broker {
       const pol = this.checkPolicy(requestId, agent, origin);
       this.checkHandoff(agent);
       const lockout = this.directLockout(agent.id);
-      if (lockout) throw new Deny(lockout.reason);
+      if (lockout) throw new DirectApprovalDenied(lockout);
       const result =
         req.kind === 'create'
           ? await this.create(requestId, agent, origin.origin, origin.host, req.options, pol)
           : await this.get(requestId, agent, origin.origin, origin.host, req.options, pol);
-      return { result, blocked: false };
+      return { result };
     } catch (err) {
       const deny = toDeny(err);
-      this.noteDenied(agent.id, deny.reason);
       this.requests.update(requestId, { status: 'denied', now: this.now() });
       this.audit.append('denied', {
         requestId,
@@ -525,11 +514,8 @@ export class Broker {
         reason: deny.reason,
       });
       const blocked =
-        deny.reason === 'agent_paused' ||
-        deny.reason === 'cooldown_active' ||
-        deny.reason === 'rate_limited' ||
-        deny.reason === 'approval_pending';
-      return { result: { ok: false, name: deny.name_ }, blocked };
+        deny instanceof DirectApprovalDenied ? deny.block : deny.reason === 'approval_pending';
+      return { result: { ok: false, name: deny.name_ }, ...(blocked ? { blocked } : {}) };
     }
   }
 
@@ -666,7 +652,6 @@ export class Broker {
       return outcome;
     } catch (err) {
       const deny = toDeny(err);
-      this.noteDenied(agent.id, deny.reason);
       this.requests.update(requestId, { status: 'denied', now: this.now() });
       this.audit.append('denied', {
         requestId,
@@ -701,7 +686,7 @@ export class Broker {
       return { intent, direct: false, intentId: intent.id };
     }
     const block = this.directBlock(agent.id);
-    if (block) throw new Deny(block.reason);
+    if (block) throw new DirectApprovalDenied(block);
     const now = this.now();
     const intent: Intent = {
       id: `direct:${requestId}`,
@@ -893,10 +878,11 @@ export class Broker {
           };
     let approval: SignedApproval;
     const direct = this.intentMode(agent.id) === 'direct';
-    if ((this.pendingApprovals.get(agent.id) ?? 0) > 0) throw new Deny('approval_pending');
     if (direct) {
       const recorded = this.recordDirectPrompt(agent.id);
-      if (!recorded.ok) throw new Deny(recorded.reason);
+      if (!recorded.ok) throw new DirectApprovalDenied(recorded);
+    } else if ((this.pendingApprovals.get(agent.id) ?? 0) > 0) {
+      throw new Deny('approval_pending');
     }
     this.pendingApprovals.set(agent.id, (this.pendingApprovals.get(agent.id) ?? 0) + 1);
     try {

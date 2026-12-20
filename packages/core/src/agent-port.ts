@@ -30,7 +30,7 @@ import {
   secretForms,
   truncateScrubbed,
 } from './scrub.ts';
-import type { AgentSession, AgentSessions } from './sessions.ts';
+import type { AgentSession, AgentSessions, CeremonyKind } from './sessions.ts';
 
 export const DEFAULT_AUTH_TIMEOUT_MS = 30_000;
 export const MAX_AUTH_TIMEOUT_MS = 120_000;
@@ -1187,35 +1187,26 @@ export class AgentPort implements AgentBrowserPort {
     });
   }
 
-  private async checkDirectOrExistingCeremony(
+  private async waitForAuthOutcome(
     s: AgentSession,
-    kind: 'create' | 'get',
+    kind: CeremonyKind,
+    page: Page,
+    timeoutMs: number,
+  ): Promise<AuthOutcome> {
+    const outcome = await s.waitForCeremony(kind, page, timeoutMs);
+    if (typeof outcome !== 'string') throw new ToolError(directBlockMessage(this.agent, outcome));
+    return { status: outcome };
+  }
+
+  private checkDirectOrExistingCeremony(
+    s: AgentSession,
+    kind: CeremonyKind,
     page: Page | null,
     timeoutMs: number,
-  ): Promise<AuthOutcome | null> {
-    if (page && s.hasInflightCeremony(kind, page)) {
-      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
-    }
+  ): Promise<AuthOutcome> | null {
+    if (page && s.hasCeremony(kind, page)) return this.waitForAuthOutcome(s, kind, page, timeoutMs);
     const block = this.broker.directBlock(this.agent.id);
-    if (block) {
-      if (page && s.hasCeremony(kind, page)) {
-        const denyReason = this.broker.lastDenyReason(this.agent.id);
-        if (
-          denyReason === 'agent_paused' ||
-          denyReason === 'cooldown_active' ||
-          denyReason === 'rate_limited' ||
-          denyReason === 'approval_pending'
-        ) {
-          await s.waitForCeremony(kind, page, timeoutMs).catch(() => {});
-          throw new ToolError(directBlockMessage(this.agent, block));
-        }
-        return { status: await s.waitForCeremony(kind, page, timeoutMs) };
-      }
-      throw new ToolError(directBlockMessage(this.agent, block));
-    }
-    if (page && s.hasCeremony(kind, page)) {
-      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
-    }
+    if (block) throw new ToolError(directBlockMessage(this.agent, block));
     return null;
   }
 
@@ -1257,7 +1248,7 @@ export class AgentPort implements AgentBrowserPort {
         if (!hasPasskey) return { status: 'unsupported', reason: 'not_eligible' };
       }
       if (!hasPasskey) return { status: 'unsupported', reason: 'no_credential' };
-      return { status: await s.waitForCeremony('get', page, timeoutMs) };
+      return this.waitForAuthOutcome(s, 'get', page, timeoutMs);
     });
   }
 
@@ -1292,8 +1283,7 @@ export class AgentPort implements AgentBrowserPort {
       if (existing) return existing;
       const st = this.status(page);
       if (!page || st.origin === null) return { status: 'unsupported', reason: 'not_eligible' };
-      const outcome = await s.waitForCeremony('create', page, timeoutMs);
-      return { status: outcome };
+      return this.waitForAuthOutcome(s, 'create', page, timeoutMs);
     });
   }
 }

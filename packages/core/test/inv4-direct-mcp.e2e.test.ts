@@ -17,8 +17,9 @@ import {
   chromium,
   type Page,
 } from 'playwright';
-import { afterEach, describe, expect, it } from 'vitest';
-import { type Daemon, startDaemon } from '../src/daemon.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type ApproverDeps, type Daemon, startDaemon } from '../src/daemon.ts';
+import { AgentSession } from '../src/sessions.ts';
 import { tmpDir } from './harness.ts';
 import { connectAgent, type McpAgent, PASSPHRASE } from './mcp-harness.ts';
 
@@ -50,6 +51,7 @@ async function startDirectMcpPhoneSetup(
     uv?: boolean;
     pair?: boolean;
     approverTimeoutMs?: number;
+    observeSigner?: (signer: ApproverDeps['signer']) => void;
     interceptRequest?: (req: ApprovalRequest, real: PhoneApprover) => Promise<ApprovalDecision>;
   } = {},
 ): Promise<DirectPhoneSetup> {
@@ -69,6 +71,7 @@ async function startDirectMcpPhoneSetup(
     egress: { allowLocalhost: true },
     startMcp: (deps) => startMcpHttpServer(deps),
     makeApprover: async ({ signer, audit, auditBefore }) => {
+      opts.observeSigner?.(signer);
       approver = await PhoneApprover.start({
         dir: join(dataDir, 'approver'),
         origin,
@@ -162,7 +165,29 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
   });
 
   it('pure MCP agent signs in with passkey (UV required, no allow-for, zero hooks), escalates on denial, resumes via CLI API, and resets on approval', async () => {
-    s = await startDirectMcpPhoneSetup({ uv: true });
+    let enteredPauseRead!: () => void;
+    let releasePauseRead!: () => void;
+    const pauseReadEntered = new Promise<void>((resolve) => {
+      enteredPauseRead = resolve;
+    });
+    const pauseReadReleased = new Promise<void>((resolve) => {
+      releasePauseRead = resolve;
+    });
+    let holdPauseRead = false;
+    s = await startDirectMcpPhoneSetup({
+      uv: true,
+      observeSigner(signer) {
+        const read = signer.pauseStatus.bind(signer);
+        vi.spyOn(signer, 'pauseStatus').mockImplementation(async () => {
+          const status = await read();
+          if (holdPauseRead) {
+            enteredPauseRead();
+            await pauseReadReleased;
+          }
+          return status;
+        });
+      },
+    });
     const setup = s;
 
     setup.daemon.broker.policy.set(setup.rp.origin, setup.mcp.agent.id, {
@@ -218,11 +243,28 @@ describe('invariant 4 (direct MCP e2e): pure MCP sign-in on test-rp with PhoneAp
     expect(await denyPromise).toEqual({ status: 'denied' });
     expect(setup.daemon.registry.cooldownState(setup.mcp.agent.id)?.strikes).toBe(1);
 
-    await setup.mcp.ok('browser_click', {
-      target: { role: 'button', name: 'Sign in with a passkey' },
+    const waitForCeremony = AgentSession.prototype.waitForCeremony;
+    const waiter = vi.spyOn(AgentSession.prototype, 'waitForCeremony').mockImplementation(function (
+      this: AgentSession,
+      ...args
+    ) {
+      const result = waitForCeremony.apply(this, args);
+      releasePauseRead();
+      return result;
     });
-    const coolErr = await setup.mcp.err('auth_login');
-    expect(coolErr).toMatch(/cooldown_active.*\b\d+s\b/);
+    try {
+      holdPauseRead = true;
+      await setup.mcp.ok('browser_click', {
+        target: { role: 'button', name: 'Sign in with a passkey' },
+      });
+      await pauseReadEntered;
+      const inFlightCooldownError = await setup.mcp.err('auth_login');
+      expect(inFlightCooldownError).toMatch(/cooldown_active.*\b\d+s\b/);
+    } finally {
+      holdPauseRead = false;
+      releasePauseRead();
+      waiter.mockRestore();
+    }
     await expect
       .poll(async () => (await setup.mcp.ok<{ snapshot: string }>('browser_snapshot')).snapshot)
       .toContain('error: NotAllowedError');
