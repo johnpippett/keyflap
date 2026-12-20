@@ -34,18 +34,26 @@ const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
 
 export type CeremonyKind = 'create' | 'get';
 export type CeremonyOutcome = 'success' | 'denied' | 'timeout';
+export interface CeremonyWaitResult {
+  status: CeremonyOutcome;
+  blocked: boolean;
+}
 
 export const RECENT_CEREMONY_MS = 60_000;
 const MAX_RECENT = 32;
 const MAX_SEEN_ORIGINS = 1_000;
 
+interface CeremonyResolution {
+  ok: boolean;
+  blocked: boolean;
+}
 interface Inflight {
   id: string;
   page: object | null;
   kind: CeremonyKind;
   claimed: boolean;
-  done: Promise<boolean>;
-  resolve(ok: boolean): void;
+  done: Promise<CeremonyResolution>;
+  resolve(res: CeremonyResolution): void;
 }
 interface Ended {
   page: object | null;
@@ -216,8 +224,8 @@ export class AgentSession {
 
   private onCeremony(e: CeremonyEvent): void {
     if (e.phase === 'start') {
-      let resolve!: (ok: boolean) => void;
-      const done = new Promise<boolean>((r) => {
+      let resolve!: (res: CeremonyResolution) => void;
+      const done = new Promise<CeremonyResolution>((r) => {
         resolve = r;
       });
       const c: Inflight = { id: e.id, page: e.page, kind: e.kind, claimed: false, done, resolve };
@@ -230,23 +238,36 @@ export class AgentSession {
     const c = this.inflight.get(e.id);
     if (!c) return;
     this.inflight.delete(e.id);
-    c.resolve(e.ok);
-    if (!c.claimed && !e.blocked) {
+    const blocked = e.blocked === true;
+    c.resolve({ ok: e.ok, blocked });
+    if (!c.claimed && !blocked) {
       this.ended.put({ page: c.page, kind: c.kind, ok: e.ok }, this.now());
     }
   }
 
-  waitForCeremony(kind: CeremonyKind, page: Page, timeoutMs: number): Promise<CeremonyOutcome> {
+  async waitForCeremony(
+    kind: CeremonyKind,
+    page: Page,
+    timeoutMs: number,
+  ): Promise<CeremonyOutcome> {
+    return (await this.waitForCeremonyResult(kind, page, timeoutMs)).status;
+  }
+
+  waitForCeremonyResult(
+    kind: CeremonyKind,
+    page: Page,
+    timeoutMs: number,
+  ): Promise<CeremonyWaitResult> {
     const toOutcome = (ok: boolean): CeremonyOutcome => (ok ? 'success' : 'denied');
     const current = [...this.inflight.values()].filter((c) => c.page === page && c.kind === kind);
     const live = current.at(-1);
     if (!live) {
       const r = this.ended.take(this.now(), (x) => x.page === page && x.kind === kind);
-      if (r) return Promise.resolve(toOutcome(r.ok));
+      if (r) return Promise.resolve({ status: toOutcome(r.ok), blocked: false });
     }
-    return new Promise<CeremonyOutcome>((resolve) => {
+    return new Promise<CeremonyWaitResult>((resolve) => {
       let settled = false;
-      const finish = (o: CeremonyOutcome) => {
+      const finish = (o: CeremonyWaitResult) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -254,17 +275,17 @@ export class AgentSession {
         page.off('close', onClose);
         resolve(o);
       };
-      const onClose = () => finish('timeout');
+      const onClose = () => finish({ status: 'timeout', blocked: false });
       const waiter: Waiter = {
         page,
         kind,
         attach: (c) => {
           c.claimed = true;
           this.waiters.delete(waiter);
-          void c.done.then((ok) => finish(toOutcome(ok)));
+          void c.done.then(({ ok, blocked }) => finish({ status: toOutcome(ok), blocked }));
         },
       };
-      const timer = setTimeout(() => finish('timeout'), timeoutMs);
+      const timer = setTimeout(() => finish({ status: 'timeout', blocked: false }), timeoutMs);
       page.once('close', onClose);
       if (live) waiter.attach(live);
       else this.waiters.add(waiter);

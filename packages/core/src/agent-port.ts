@@ -1187,6 +1187,20 @@ export class AgentPort implements AgentBrowserPort {
     });
   }
 
+  private async waitCeremony(
+    s: AgentSession,
+    kind: 'create' | 'get',
+    page: Page,
+    timeoutMs: number,
+  ): Promise<AuthOutcome> {
+    const res = await s.waitForCeremonyResult(kind, page, timeoutMs);
+    if (res.blocked) {
+      const block = this.broker.directBlock(this.agent.id);
+      if (block) throw new ToolError(directBlockMessage(this.agent, block));
+    }
+    return { status: res.status };
+  }
+
   private async checkDirectOrExistingCeremony(
     s: AgentSession,
     kind: 'create' | 'get',
@@ -1194,7 +1208,7 @@ export class AgentPort implements AgentBrowserPort {
     timeoutMs: number,
   ): Promise<AuthOutcome | null> {
     if (page && s.hasInflightCeremony(kind, page)) {
-      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+      return await this.waitCeremony(s, kind, page, timeoutMs);
     }
     const block = this.broker.directBlock(this.agent.id);
     if (block) {
@@ -1209,12 +1223,12 @@ export class AgentPort implements AgentBrowserPort {
           await s.waitForCeremony(kind, page, timeoutMs).catch(() => {});
           throw new ToolError(directBlockMessage(this.agent, block));
         }
-        return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+        return await this.waitCeremony(s, kind, page, timeoutMs);
       }
       throw new ToolError(directBlockMessage(this.agent, block));
     }
     if (page && s.hasCeremony(kind, page)) {
-      return { status: await s.waitForCeremony(kind, page, timeoutMs) };
+      return await this.waitCeremony(s, kind, page, timeoutMs);
     }
     return null;
   }
@@ -1257,7 +1271,7 @@ export class AgentPort implements AgentBrowserPort {
         if (!hasPasskey) return { status: 'unsupported', reason: 'not_eligible' };
       }
       if (!hasPasskey) return { status: 'unsupported', reason: 'no_credential' };
-      return { status: await s.waitForCeremony('get', page, timeoutMs) };
+      return await this.waitCeremony(s, 'get', page, timeoutMs);
     });
   }
 
@@ -1292,8 +1306,7 @@ export class AgentPort implements AgentBrowserPort {
       if (existing) return existing;
       const st = this.status(page);
       if (!page || st.origin === null) return { status: 'unsupported', reason: 'not_eligible' };
-      const outcome = await s.waitForCeremony('create', page, timeoutMs);
-      return { status: outcome };
+      return await this.waitCeremony(s, 'create', page, timeoutMs);
     });
   }
 }

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,6 +19,7 @@ import { openDb } from '../src/db.ts';
 import type { IntentGuardEvaluator } from '../src/guard.ts';
 import type { ActiveIntentGuardMode } from '../src/guard-contract.ts';
 import { HandoffManager } from '../src/handoff.ts';
+import { AgentSession } from '../src/sessions.ts';
 import { tmpDir } from './harness.ts';
 
 const ORIGIN = 'https://rp.example.com';
@@ -614,5 +616,144 @@ describe('invariant 4 (direct MCP): schema, strong UV, burst cap, cooldown ladde
       reason: 'no_live_intent',
     });
     s.db.close();
+  });
+
+  it('throws direct block error when an in-flight ceremony is blocked after auth_login or auth_enroll_passkey attaches', async () => {
+    const dir = tmpDir();
+    dirs.push(dir);
+    const db = openDb(join(dir, 'broker.sqlite'));
+    const now = 1_700_000_000_000;
+    let pausePromise: Promise<{ paused: boolean; pausedAt: number | null }> = Promise.resolve({
+      paused: false,
+      pausedAt: null,
+    });
+    const approver = new FakeApprover();
+    approver.handler = (req) => ({
+      approved: true,
+      approval: makeWebAuthnApproval(req, now),
+    });
+    const signer = fakeSigner({ pauseStatus: () => pausePromise });
+    const broker = new Broker({
+      db,
+      signer,
+      approver,
+      now: () => now,
+      approvalTimeoutMs: 5_000,
+    });
+    const registry = new AgentRegistry(db, { now: () => now });
+    const a = registry.add('inflight-direct', { intentMode: 'direct' });
+    expect((await broker.handleWebAuthn(createReq(), a)).ok).toBe(true);
+
+    const makePage = (url = `${ORIGIN}/login`) => {
+      const em = new EventEmitter();
+      return {
+        isClosed: () => false,
+        url: () => url,
+        on: (ev: string, fn: (...args: unknown[]) => void) => em.on(ev, fn),
+        off: (ev: string, fn: (...args: unknown[]) => void) => em.off(ev, fn),
+        once: (ev: string, fn: (...args: unknown[]) => void) => em.once(ev, fn),
+        mainFrame: () => ({ url: () => url }),
+        frames: () => [],
+      };
+    };
+
+    const pageA = makePage();
+    const pageB = makePage();
+    let activePage = pageA;
+    const context = { pages: () => [pageA, pageB], on: () => {}, off: () => {} };
+    const session = new AgentSession(a, context as never, broker, () => now);
+    const sessionWithCurrent = Object.assign(session, {
+      currentPage: () => activePage as never,
+    });
+    const port = new AgentPort({
+      agent: a,
+      sessions: {
+        get: async () => sessionWithCurrent,
+        peek: () => sessionWithCurrent,
+      } as never,
+      broker,
+      isActive: () => true,
+      egress: { allowLocalhost: true },
+    });
+
+    let releasePause = () => {};
+    const holdPause = () => {
+      pausePromise = new Promise((r) => {
+        releasePause = () => r({ paused: false, pausedAt: null });
+      });
+    };
+    const clearPause = () => {
+      releasePause();
+      pausePromise = Promise.resolve({ paused: false, pausedAt: null });
+    };
+
+    const runBlockedInflight = async (kind: 'get' | 'create', pattern: RegExp, page = pageA) => {
+      activePage = page;
+      holdPause();
+      try {
+        const ceremony = broker.handleWebAuthn(kind === 'get' ? getReq() : createReq(), a, {
+          page,
+        });
+        expect(session.hasInflightCeremony(kind, page as never)).toBe(true);
+        const call = kind === 'get' ? port.authLogin() : port.authEnrollPasskey();
+        const assertion = expect(call).rejects.toThrow(pattern);
+        await new Promise<void>((r) => setImmediate(r));
+        clearPause();
+        expect(await ceremony).toEqual({ ok: false, name: 'NotAllowedError' });
+        await assertion;
+      } finally {
+        clearPause();
+      }
+    };
+
+    broker.recordDirectStrike(a.id, 'approval_user_denied');
+    await runBlockedInflight('get', /cooldown_active.*\b60s\b/);
+
+    for (let i = 0; i < 4; i++) broker.recordDirectStrike(a.id, 'approval_user_denied');
+    await runBlockedInflight('get', /agent_paused.*keyflap agent resume/);
+    await runBlockedInflight('create', /agent_paused.*keyflap agent resume/);
+
+    expect(registry.resume(a.id).resumed).toBe(true);
+    broker.clearDirectBurst(a.id);
+    for (let i = 0; i < 3; i++) expect(broker.recordDirectPrompt(a.id)).toEqual({ ok: true });
+    await runBlockedInflight('get', /rate_limited/);
+
+    broker.clearDirectBurst(a.id);
+    let releaseApproval!: (d: ApprovalDecision) => void;
+    let notifyApproverSeen!: () => void;
+    const waitApproverSeen = () =>
+      new Promise<void>((r) => {
+        notifyApproverSeen = r;
+      });
+    approver.handler = () => {
+      notifyApproverSeen();
+      return new Promise((r) => {
+        releaseApproval = r;
+      });
+    };
+
+    const approveSeen = waitApproverSeen();
+    const first = broker.handleWebAuthn(getReq(), a, { page: pageA });
+    await approveSeen;
+    activePage = pageA;
+    const firstLogin = port.authLogin();
+    await new Promise<void>((r) => setImmediate(r));
+    await runBlockedInflight('get', /approval_pending/, pageB);
+    const firstReq = approver.seen.at(-1) as ApprovalRequest;
+    releaseApproval({ approved: true, approval: makeWebAuthnApproval(firstReq, now) });
+    expect(await first).toMatchObject({ ok: true });
+    expect(await firstLogin).toEqual({ status: 'success' });
+
+    const denySeen = waitApproverSeen();
+    const second = broker.handleWebAuthn(getReq(), a, { page: pageA });
+    await denySeen;
+    activePage = pageA;
+    const secondLogin = port.authLogin();
+    releaseApproval({ approved: false, reason: 'user_denied' });
+    expect(await second).toEqual({ ok: false, name: 'NotAllowedError' });
+    expect(await secondLogin).toEqual({ status: 'denied' });
+    expect(registry.cooldownState(a.id)?.strikes).toBe(1);
+
+    db.close();
   });
 });
