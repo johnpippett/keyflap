@@ -58,10 +58,11 @@ in the advisory unless you'd rather not be.
   output, saved browser state or log;
 - a credential used for an origin it isn't bound to, or an origin taken from the agent or
   the page instead of the browser's trusted side;
-- an approval prompt for a `hook`-mode agent with no live intent from you, or with text that
-  the agent or a page wrote;
-- a signature or fill without an approval your policy requires, or a high-risk site or `direct`
-  MCP agent approved without fresh user verification on your phone;
+- an approval prompt for a `hook` agent without live intent from you, or with text from the
+  agent or a page;
+- a signature or fill without an approval that your policy needs;
+- an approval for a high-risk site or a `direct` MCP agent without fresh user verification
+  on your phone;
 - an agent getting raw DevTools (CDP) access to the managed browser;
 - anything other than the broker core getting requests accepted by the signer;
 - the phone approver signing something other than what its card shows;
@@ -91,12 +92,13 @@ test against other people's accounts, or against websites you don't own.
 These are documented trade-offs, not open vulnerabilities:
 
 - **Direct MCP agents (`--host mcp`, `intent_mode = 'direct'`).** Direct agents connect
-  without a host prompt hook and therefore do not show your typed message on the approval card
-  (the card displays `"Direct MCP request (no prompt hook)"`). Every login still requires your
-  explicit approval with fresh biometric verification (`strong = true`), `allow-for` grants are
-  forbidden, and requests are rate-limited (1 pending, 3 per 10 minutes) with an escalating
-  cooldown on consecutive denials or timeouts (`1m`, `5m`, `15m`, `1h`, then paused until
-  `keyflap agent resume`).
+  without a host prompt hook. The approval card shows `"Direct MCP request (no prompt hook)"`
+  instead of your typed message. Every login still needs your approval with fresh user
+  verification (`strong = true`). Keyflap rejects `allow-for` grants for direct agents.
+  Keyflap limits each direct agent to 1 pending request and a maximum of 3 requests in 10
+  minutes. Consecutive denials or timeouts start an escalating cooldown (`1m`, `5m`, `15m`,
+  `1h`). After 5 consecutive denials or timeouts, Keyflap pauses the agent until you run
+  `keyflap agent resume`.
 - **Intent matching is judged by you.** The approval card proves you recently asked for
   *something*. It doesn't prove this sign-in serves that request, so read the card.
 - **Claude Code hook inputs.** Claude Code also runs its prompt hook for scheduled tasks,

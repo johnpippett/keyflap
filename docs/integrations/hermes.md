@@ -1,37 +1,39 @@
 # Hermes Agent integration
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) works with Keyflap
-in two ways: **direct MCP mode** (zero Hermes plugins, containers, or chat-platform limits) or
-**hook mode** (captures gateway DMs verbatim as live intent).
+in two modes. **Direct MCP mode** needs no Hermes plugins, no containers, and no chat-platform
+limits. **Hook mode** records gateway direct messages verbatim as live intent.
 
 ## Direct MCP mode (no Hermes changes, any chat platform or CLI)
 
-Register a direct MCP agent (`--host mcp` defaults to `intent_mode = 'direct'`):
+Register a direct MCP agent. The `--host mcp` option sets `intent_mode` to `direct` by default:
 
 ```sh
 keyflap agent add hermes --host mcp   # service mode: sudo keyflap agent add hermes --host mcp
 ```
 
-It prints only the MCP endpoint (`http://127.0.0.1:8765/mcp`) and the agent bearer token. Add
-the `mcp_servers.keyflap` block to `~/.hermes/config.yaml` and put `KEYFLAP_AGENT_TOKEN` in
-`~/.hermes/.env` — no Hermes plugin, no Docker `terminal.backend` requirement, no custom
-profile, and it works across Telegram, web UI, `hermes chat` CLI, and any other surface.
+The command prints only the MCP endpoint (`http://127.0.0.1:8765/mcp`) and the agent bearer
+token. Add the `mcp_servers.keyflap` block to `~/.hermes/config.yaml`. Set
+`KEYFLAP_AGENT_TOKEN` in `~/.hermes/.env`. Direct mode needs no Hermes plugin, no Docker
+`terminal.backend` setting, and no custom profile. It works with Telegram, the web UI,
+`hermes chat` CLI, and other Hermes interfaces.
 
-Every login still requires your approval with fresh user verification on your phone (never
-`allow-for` grants), and is guarded by a 1-pending / 3-per-10-minute burst cap plus an
-escalating cooldown on consecutive denials or timeouts (`1m`, `5m`, `15m`, `1h`, then paused
-until `keyflap agent resume <id>`).
+Every login still needs your approval with fresh user verification on your phone. Keyflap
+rejects `allow-for` grants. Keyflap limits each direct agent to 1 pending request and a
+maximum of 3 requests in 10 minutes. Consecutive denials or timeouts start an escalating
+cooldown (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses
+the agent until you run `keyflap agent resume <id>`.
 
-You can switch an existing agent between modes at any time with `keyflap agent mode <id> direct`
-or `keyflap agent mode <id> hook`, and `keyflap doctor` skips Hermes plugin/container checks for
-`direct` agents.
+To change an existing agent between modes, run `keyflap agent mode <id> direct` or
+`keyflap agent mode <id> hook`. For `direct` agents, `keyflap doctor` does not run Hermes
+plugin or container checks.
 
 ## Hook mode (optional, gateway DMs with verbatim intent)
 
-When you also want your own direct messages shown verbatim on the approval card
-([ARCHITECTURE.md section 8](../ARCHITECTURE.md#8-intent-binding)). Verified against
-Hermes 0.22.2 (commit `d923a5e`, 2026-10). It gets two connections to the broker, as Claude
-Code does ([claude-code.md](claude-code.md)):
+Use hook mode when you want the approval card to show your own direct messages verbatim
+([ARCHITECTURE.md section 8](../ARCHITECTURE.md#8-intent-binding)). We verified this setup
+against Hermes 0.22.2 (commit `d923a5e`, 2026-10). It gets two connections to the broker, as
+Claude Code does ([claude-code.md](claude-code.md)):
 
 | Connection | Who uses it | Credential | What it can do |
 |---|---|---|---|
