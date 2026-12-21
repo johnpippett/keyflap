@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,15 +121,23 @@ export function tailscaleStatus(o: { onTailnet: boolean }): unknown {
     : { BackendState: 'NoState', TailscaleIPs: null, Self: { InNetworkMap: false, Online: false } };
 }
 
+let atomicSeq = 0;
+
+function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.${++atomicSeq}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+}
+
 export function fakeTailscale(
   config: unknown,
   status: unknown = tailscaleStatus({ onTailnet: true }),
 ): FakeTailscale {
   const dir = mkdtempSync(join(tmpdir(), 'keyflap-fake-tailscale-'));
   const file = join(dir, 'serve.json');
-  const serveRaw = (text: string) => writeFileSync(file, text);
+  const serveRaw = (text: string) => writeAtomic(file, text);
   serveRaw(JSON.stringify(config));
-  const statusRaw = (text: string) => writeFileSync(join(dir, 'status.json'), text);
+  const statusRaw = (text: string) => writeAtomic(join(dir, 'status.json'), text);
   statusRaw(JSON.stringify(status));
   writeFileSync(join(dir, 'calls.jsonl'), '');
   return {
