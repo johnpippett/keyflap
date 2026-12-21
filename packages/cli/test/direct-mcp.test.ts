@@ -262,7 +262,7 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
       },
       daemonCommand: 'keyflap daemon --unprotected',
       chromium: async () => ({ ok: true }),
-      nodeVersion: '26.14.0',
+      nodeVersion: '26.15.1',
       local: {
         agents: () => [{ id: AGENT_ID, name: 'hermes', revoked: false, intentMode: 'direct' }],
         audit: () => ({ intact: true, entries: 1, brokenAt: null }),
@@ -387,7 +387,7 @@ describe('CLI direct MCP mode: --host mcp, agent mode, agent resume, doctor-host
       owner: { uid: 1000, gid: 1000 },
       paths: P,
       chromium: async () => ({ ok: true }),
-      nodeVersion: '26.14.0',
+      nodeVersion: '26.15.1',
       admin: async <T>(socket: string, op: string) => {
         const r: Record<string, unknown> = {
           status:
