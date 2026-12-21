@@ -20,6 +20,7 @@
     "check:bidi": "node scripts/check-bidi.ts",
     "check:pins": "node scripts/check-pins.ts",
     "check:boundaries": "node scripts/check-boundaries.ts",
+    "verify:verus": "bash scripts/verify-verus.sh",
     "check:static": "node scripts/run-parallel.ts typecheck lint check:escapes check:comments check:bidi check:pins check:boundaries",
     "check": "pnpm check:static && pnpm test",
     "hooks:install": "git config core.hooksPath .githooks",
