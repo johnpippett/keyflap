@@ -18,7 +18,7 @@
     "@aab/signer": "workspace:*",
     "@huggingface/tokenizers": "0.2.0",
     "onnxruntime-web": "1.31.1",
-    "playwright": "1.65.1",
+    "playwright": "1.66.1",
     "tldts": "7.6.10"
   },
   "devDependencies": {
