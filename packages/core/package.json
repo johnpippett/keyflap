@@ -19,11 +19,11 @@
     "@huggingface/tokenizers": "0.2.0",
     "onnxruntime-web": "1.31.1",
     "playwright": "1.65.1",
-    "tldts": "7.6.4"
+    "tldts": "7.6.10"
   },
   "devDependencies": {
     "@aab/sources": "workspace:*",
     "@aab/test-rp": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.3"
   }
 }

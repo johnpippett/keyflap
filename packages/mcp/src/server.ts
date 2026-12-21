@@ -255,8 +255,7 @@ function bearerToken(header: string | undefined): string | null {
 }
 
 type BodyRead =
-  | { error: 'too_large' | 'invalid'; value?: undefined }
-  | { error?: undefined; value: unknown };
+  { error: 'too_large' | 'invalid'; value?: undefined } | { error?: undefined; value: unknown };
 
 function readJsonBody(req: IncomingMessage): Promise<BodyRead> {
   const declared = Number(req.headers['content-length']);

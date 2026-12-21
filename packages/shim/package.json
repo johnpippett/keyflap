@@ -13,6 +13,6 @@
     "playwright": "1.65.1"
   },
   "devDependencies": {
-    "@simplewebauthn/server": "14.1.0"
+    "@simplewebauthn/server": "14.2.1"
   }
 }

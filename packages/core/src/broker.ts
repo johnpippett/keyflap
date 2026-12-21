@@ -81,8 +81,7 @@ export interface FillTarget {
 }
 
 export type FillPerformResult =
-  | { outcome: 'success' | 'failed' }
-  | { outcome: 'challenge'; humanCheck: string };
+  { outcome: 'success' | 'failed' } | { outcome: 'challenge'; humanCheck: string };
 
 export type FillOutcome = 'success' | 'failed' | 'challenge' | 'denied';
 
@@ -165,12 +164,10 @@ export interface HandoffSignInOffer {
 }
 
 export type HandoffSignInCheck =
-  | { ok: true; offer: HandoffSignInOffer }
-  | { ok: false; reason: string };
+  { ok: true; offer: HandoffSignInOffer } | { ok: false; reason: string };
 
 export type HandoffSignInResult =
-  | { ok: true; deviceId: string; grantId: string }
-  | { ok: false; reason: string };
+  { ok: true; deviceId: string; grantId: string } | { ok: false; reason: string };
 
 const MAX_RECENT_SIGNINS = 1024;
 

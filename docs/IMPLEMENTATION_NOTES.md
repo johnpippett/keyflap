@@ -3,6 +3,24 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Weekly dependency and Public Suffix List updates (2026-12-20)
+
+- **WebAuthn and MCP SDK updates.** `@simplewebauthn/server` moves from `14.1.0` to `14.2.1`
+  in `@aab/approver`, `@aab/shim`, and `@aab/test-rp`. That line adds `crossOrigin` and
+  `topOrigin` checks, checks certificate constraints, rejects negative counters and malformed
+  CBOR, and supports P-521 attestation keys. `@modelcontextprotocol/sdk` moves from `1.32.2`
+  to `1.32.3` in `@aab/mcp`, `@aab/core`, and `@aab/isolation`. That release rejects compressed
+  request bodies with HTTP 415 and isolates event-store stream IDs per session.
+- **Transitive security overrides and pnpm.** `pnpm-workspace.yaml` adds `hono@<4.13.27: 4.13.27`
+  (`GHSA-fchq-xxfc-3c5m`, `GHSA-4g8q-x826-x59j`, `GHSA-wc4m-2pcm-27j4`, `GHSA-35wx-x9pq-979x`,
+  `GHSA-w7f3-43qv-6mx9`, `GHSA-j3r2-rrfw-mq2r`), adds `cross-spawn@<7.1.2: 7.1.2`, and updates
+  `qs@<6.17.2: 6.17.2`. `packageManager` moves from `pnpm@10.34.9` to `pnpm@10.34.10`.
+- **Public Suffix List and `tldts` parity.** `packages/signer/src/psl/public_suffix_list.dat`
+  moves from `2026-11-29_08-21-45_UTC` to `2026-12-18_13-31-53_UTC` (10,611 rules), and `tldts`
+  moves from `7.6.4` to `7.6.10` in `@aab/core`. Both snapshots pass `inv3-psl-parity.test.ts`.
+- **CI workflow pins.** `actions/setup-node` moves from `v7.1.0` to `v7.2.0`
+  (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`) in `ci.yml`, `macos.yml`, and `release.yml`.
+
 ## Hookless direct MCP agent mode with escalating cooldown (2026-12-18)
 
 - **Schema and agent registry (`packages/core/src/db.ts`, `packages/core/src/agents.ts`).**
