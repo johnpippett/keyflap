@@ -149,7 +149,7 @@ pub extern "C" fn wasm_host_matches_risk_entry(host_len: u32, entry_len: u32) ->
     let h = host_len as usize;
     let e = entry_len as usize;
     if h > IO_CAP || e > IO_CAP - h {
-        return 0;
+        return 1;
     }
     unsafe {
         let base = core::ptr::addr_of!(IO_IN) as *const u8;

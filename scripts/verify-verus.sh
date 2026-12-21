@@ -75,12 +75,14 @@ verified_files=(
   "verification/verus/src/policy.rs"
 )
 
-if grep -nE '\b(assume|admit|external_body|unsafe)\b' "${verified_files[@]}"; then
+bypass_pattern='\b(assume|admit|external_body|external|external_fn_specification|external_type_specification|assume_specification|exec_allows_no_decreases_clause)\b'
+
+if grep -nE "$bypass_pattern|\bunsafe\b" "${verified_files[@]}"; then
   echo "verify-verus: forbidden proof bypass or unsafe keyword in verified module" >&2
   exit 1
 fi
 
-if grep -nE '\b(assume|admit|external_body)\b' verification/verus/src/lib.rs; then
+if grep -nE "$bypass_pattern" verification/verus/src/lib.rs; then
   echo "verify-verus: forbidden proof bypass in verification/verus/src/lib.rs" >&2
   exit 1
 fi

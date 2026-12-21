@@ -16,6 +16,7 @@ import {
   verifiedHostMatchesRiskEntry,
   verifiedHotpCodeFromMac,
   verifiedTotpCounter,
+  verifiedValidateTotpParams,
 } from '../src/verified.ts';
 
 const CLOCK_SKEW_MS = 30_000;
@@ -236,6 +237,15 @@ describe('verified signer core: RFC vectors and differential property tests', ()
     expect(verifiedTotpCounter(1000, 121)).toBeNull();
     expect(normalizeTotp({ secret: 'JBSWY3DPEHPK3PXP', digits: 5 })).toBeNull();
     expect(normalizeTotp({ secret: 'JBSWY3DPEHPK3PXP', digits: 9 })).toBeNull();
+    expect(normalizeTotp({ secret: 'JBSWY3DPEHPK3PXP', digits: 2 ** 32 + 6 })).toBeNull();
+    expect(normalizeTotp({ secret: 'JBSWY3DPEHPK3PXP', period: 2 ** 32 + 30 })).toBeNull();
+    expect(verifiedHotpCodeFromMac(Buffer.alloc(20), 2 ** 32 + 6)).toBeNull();
+    expect(verifiedTotpCounter(30_000, 2 ** 32 + 30)).toBeNull();
+    expect(verifiedValidateTotpParams(2 ** 32 + 20, 0, 6, 30)).toBe(false);
+    expect(verifiedValidateTotpParams(20, 2 ** 32, 6, 30)).toBe(false);
+    expect(verifiedValidateTotpParams(20, 0, 2 ** 32 + 6, 30)).toBe(false);
+    expect(verifiedValidateTotpParams(20, 0, 6, 2 ** 32 + 30)).toBe(false);
+    expect(verifiedValidateTotpParams(20, 0, Number.MAX_SAFE_INTEGER, 30)).toBe(false);
   });
 
   it('differential tests 6,000 randomized signer policy and high-risk host matching cases', () => {

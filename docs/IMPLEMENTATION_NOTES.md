@@ -4649,22 +4649,23 @@ DECISIONS.md, which is private and not on the dev machine.)
 
 ## Formally verified signer core in Verus and WebAssembly (2026-12-20)
 
-- **Toolchain choice.** `packages/signer` permits zero npm dependencies and `scripts/check-comments.ts`
-  forbids code comments in tracked JavaScript and TypeScript files. Verus verifies `#![no_std]` Rust
-  source in `verification/verus/src/` and the Rust compiler builds those exact files into a
-  deterministic, stripped WebAssembly (WASM) binary at
-  `packages/signer/src/verified/signer_core.wasm` (2,281 bytes). `packages/signer/src/verified.ts`
-  loads that module synchronously with `node:fs` and built-in `WebAssembly` APIs.
+- **Toolchain choice.** `packages/signer` allows zero npm dependencies. `scripts/check-comments.ts`
+  forbids code comments in tracked JavaScript and TypeScript files. Verus verifies `#![no_std]`
+  Rust source in `verification/verus/src/`. The Rust compiler builds those exact files into a
+  deterministic WebAssembly (WASM) binary at `packages/signer/src/verified/signer_core.wasm`.
+  `packages/signer/src/verified.ts` loads that module synchronously with `node:fs` and built-in
+  `WebAssembly` APIs.
 - **Verified TOTP and Base32 logic.** `verification/verus/src/totp.rs` proves RFC 4648 Base32
-  normalization, decoding, encoding, and encode-decode round-trip equivalence. It also proves
-  RFC 4226 and RFC 6238 dynamic truncation, zero-padded decimal formatting, TOTP counter division,
-  and parameter bounds with no panics, no integer overflow, and fail-closed rejection of invalid or
-  non-ASCII input. HMAC computation remains in `node:crypto`.
+  normalization, decoding, encoding, and round-trip equivalence. It also proves RFC 4226 and
+  RFC 6238 dynamic truncation, decimal formatting, TOTP counter division, and parameter bounds.
+  All functions avoid panics and integer overflow, and they reject invalid or non-ASCII input.
+  Hash-Based Message Authentication Code (HMAC) computation stays in `node:crypto`.
 - **Verified signer policy checks.** `verification/verus/src/policy.rs` proves strong-approval
-  requirements, allow-for grant creation limits, allow-for grant use authorization checks, and
-  DNS label-boundary high-risk host matching using 128-bit signed timestamp differences.
+  requirements, allow-for grant creation limits, and allow-for grant use checks. All timestamp
+  checks use 128-bit signed arithmetic to prevent overflow. The module also proves DNS
+  label-boundary matching for high-risk hosts.
 - **Drift prevention and tests.** `pnpm verify:verus` (`scripts/verify-verus.sh`) rejects proof
-  bypasses (`assume`, `admit`, `external_body`, `unsafe` in verified modules), runs Verus, rebuilds
-  the `.wasm` binary, and checks byte-for-byte equality against the committed file.
-  `packages/signer/test/verified-core.test.ts` cross-checks RFC 4226, RFC 6238, and RFC 4648 vectors
-  plus 21,000 randomized differential cases.
+  bypasses and `unsafe` code in verified modules. It runs Verus, rebuilds the `.wasm` file, and
+  checks byte-for-byte equality against the committed binary.
+  `packages/signer/test/verified-core.test.ts` tests RFC 4226, RFC 6238, and RFC 4648 vectors plus
+  21,000 randomized differential cases.

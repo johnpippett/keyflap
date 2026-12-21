@@ -64,6 +64,10 @@ function toSafeBigInt(value: number): bigint | null {
   return BigInt(value);
 }
 
+function isUint32(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+}
+
 export function verifiedBase32Decode(input: string): Buffer | null {
   const core = loadCore();
   const byteLen = Buffer.byteLength(input, 'utf8');
@@ -92,7 +96,7 @@ export function verifiedBase32Encode(bytes: Uint8Array): string {
 }
 
 export function verifiedHotpCodeFromMac(mac: Uint8Array, digits: number): string | null {
-  if (!Number.isInteger(digits) || digits < 0) return null;
+  if (!isUint32(digits)) return null;
   const core = loadCore();
   if (mac.byteLength > core.inCap) return null;
   const inView = new Uint8Array(core.exports.memory.buffer, core.inPtr, core.inCap);
@@ -103,7 +107,7 @@ export function verifiedHotpCodeFromMac(mac: Uint8Array, digits: number): string
 }
 
 export function verifiedTotpCounter(nowMs: number, period: number): number | null {
-  if (!Number.isFinite(nowMs) || !Number.isInteger(period) || period < 0) return null;
+  if (!Number.isFinite(nowMs) || !isUint32(period)) return null;
   const floorMs = Math.floor(nowMs);
   const nowBig = toSafeBigInt(floorMs);
   if (nowBig === null) return null;
@@ -119,16 +123,7 @@ export function verifiedValidateTotpParams(
   digits: number,
   period: number,
 ): boolean {
-  if (
-    !Number.isInteger(keyLen) ||
-    keyLen < 0 ||
-    !Number.isInteger(algId) ||
-    algId < 0 ||
-    !Number.isInteger(digits) ||
-    digits < 0 ||
-    !Number.isInteger(period) ||
-    period < 0
-  ) {
+  if (!isUint32(keyLen) || !isUint32(algId) || !isUint32(digits) || !isUint32(period)) {
     return false;
   }
   const core = loadCore();
