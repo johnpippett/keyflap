@@ -23,8 +23,7 @@ export interface SignerServiceConfig {
 }
 
 export type SourceTrust =
-  | { mode: 'system'; reread?: () => SignerSourcesConfig | undefined }
-  | { mode: 'same-user' };
+  { mode: 'system'; reread?: () => SignerSourcesConfig | undefined } | { mode: 'same-user' };
 
 export function buildSources(
   cfg: SignerSourcesConfig | undefined,

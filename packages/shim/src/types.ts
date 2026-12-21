@@ -8,10 +8,7 @@ export interface ShimWebAuthnRequest {
 }
 
 export type ShimErrorName =
-  | 'NotAllowedError'
-  | 'InvalidStateError'
-  | 'NotSupportedError'
-  | 'SecurityError';
+  'NotAllowedError' | 'InvalidStateError' | 'NotSupportedError' | 'SecurityError';
 
 export interface SerializedCredential {
   id: string;
@@ -31,8 +28,7 @@ export interface SerializedCredential {
 }
 
 export type ShimWebAuthnResult =
-  | { ok: true; credential: SerializedCredential }
-  | { ok: false; name: ShimErrorName };
+  { ok: true; credential: SerializedCredential } | { ok: false; name: ShimErrorName };
 
 export interface WebAuthnSource {
   page: Page;

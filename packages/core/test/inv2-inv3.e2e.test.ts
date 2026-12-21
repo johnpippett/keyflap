@@ -3,8 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Harness, signUpAndRegister, startHarness } from './harness.ts';
 
 type GetResult =
-  | { ok: true; clientData: { origin: string; type: string } }
-  | { ok: false; name: string };
+  { ok: true; clientData: { origin: string; type: string } } | { ok: false; name: string };
 
 const callGet = (page: Page | import('playwright').Frame, rpId?: string) =>
   page.evaluate(async (rpId): Promise<GetResult> => {

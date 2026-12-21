@@ -57,12 +57,7 @@ export interface StatePlain {
 }
 
 export type DiscardReason =
-  | 'undecryptable'
-  | 'malformed'
-  | 'too_large'
-  | 'not_regular_file'
-  | 'bad_owner'
-  | 'unreadable';
+  'undecryptable' | 'malformed' | 'too_large' | 'not_regular_file' | 'bad_owner' | 'unreadable';
 
 export type LoadResult =
   | { kind: 'none' }

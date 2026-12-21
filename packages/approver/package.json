@@ -11,6 +11,6 @@
   },
   "dependencies": {
     "@aab/signer": "workspace:*",
-    "@simplewebauthn/server": "14.1.0"
+    "@simplewebauthn/server": "14.2.1"
   }
 }
