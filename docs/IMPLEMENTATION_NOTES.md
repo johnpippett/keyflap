@@ -3,6 +3,25 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Node.js 26.15.1, Playwright 1.66.1, and Chrome for Testing 161.0.8219.4 (2026-12-20)
+
+- **Node.js 26.15.1 and `>=26.15.0` floor.** `.node-version`, CI workflows,
+  `packages/install/linux/runtime-pins.sh`, and `demo/Containerfile` move from Node.js `26.14.0`
+  to `26.15.1` with verified official SHA-256 checksums. `package.json` (`engines.node`),
+  `packages/cli/src/doctor.ts` (`MIN_NODE`), and `.claude/skills/verify-aab/scripts/launch.sh`
+  raise the minimum Node.js floor from `26.13.1` to `26.15.0` for the 2026-12-07 Node.js
+  security release (including `CVE-2026-143941`, `CVE-2026-143942`, `CVE-2026-143943`,
+  `CVE-2026-143948`, and OpenSSL `3.5.10`).
+- **Playwright 1.66.1 and Chromium revision 1260.** Playwright moves from `1.65.1` (revision
+  `1255`) to `1.66.1` (revision `1260`) across `@aab/shim`, `@aab/core`, `@aab/test-rp`,
+  `@aab/isolation`, `runtime-pins.sh`, and the install and isolation tests.
+  `demo/Containerfile` pins `mcr.microsoft.com/playwright:v1.66.1-noble` by its multi-arch OCI
+  index digest (`sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`).
+- **Chrome for Testing 161.0.8219.4.** `CHROME_FOR_TESTING_VERSION` in `runtime-pins.sh` moves
+  from `159.0.8154.33` to `161.0.8219.4` with verified SHA-256 checksums for all eight full and
+  headless-shell archives. `packages/shim/src/native-webauthn-block.ts` passes verification
+  against Playwright `1.66.1` and Chromium `1260`.
+
 ## Global allowlist-only policy mode (`--default-deny`, 2026-12-16)
 
 - **Default stays `ask`; opt-in `deny`.** `resolvePolicy` and `PolicyStore` take an optional

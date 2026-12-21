@@ -223,8 +223,8 @@ keyflap --help
 - For phone approval: a phone browser with passkey support (iOS 16+ Safari, Android
   Chrome) and an HTTPS origin with a real hostname. Notifications on an iPhone need iOS 16.4
   or later and the page added to the Home Screen.
-- Dev mode, from a clone: Node.js 26.13.1 or newer (`ml-dsa-65` support and CVE-2026-111497
-  fixes), pnpm 10, and Chromium through Playwright (installed by the commands above). TypeScript
+- Dev mode, from a clone: Node.js 26.15.0 or newer (`ml-dsa-65` support and the 2026-12-07
+  security fixes), pnpm 10, and Chromium through Playwright (installed by the commands above). TypeScript
   runs directly through Node's type stripping, no build step.
   Dev mode runs on Linux and on a Mac with Apple silicon (tested on a real Mac on 2026-10-29;
   CI workflow `.github/workflows/macos.yml`).

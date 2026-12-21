@@ -3,28 +3,28 @@
 # the installers check the same values. Plain variables, not an associative array: macOS
 # ships bash 3.2, which has none.
 # Bump NODE_* together (sha256 from https://nodejs.org/dist/vX/SHASUMS256.txt), and
-# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.65.1 / 1255);
+# CHROMIUM_REVISION together with Playwright (`pnpm check:pins` checks 1.66.1 / 1260);
 # build-bundle.sh refuses a bundle whose Playwright expects another revision.
 # The GUARD_* pins below must equal GUARD_MODEL_FILES and GUARD_MODEL_BASE_URL in
 # packages/core/src/guard-contract.ts; `pnpm check:pins` checks that.
 # shellcheck shell=bash disable=SC2034
-NODE_VERSION=26.14.0
-NODE_SHA256_linux_x64=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
-NODE_SHA256_linux_arm64=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b
-NODE_SHA256_darwin_arm64=57b68150e469154b550b3c7cc37311c53daeeb8517641d601e40c53e4c8ce26a
-CHROMIUM_REVISION=1255
-# The Chrome for Testing build put inside Playwright's revision directories: 159.0.8154.33
-# updates the 159.0.8154 branch ahead of Playwright 1.65.1's bundled 159.0.8154.6. Independent
+NODE_VERSION=26.15.1
+NODE_SHA256_linux_x64=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+NODE_SHA256_linux_arm64=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420
+NODE_SHA256_darwin_arm64=6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20
+CHROMIUM_REVISION=1260
+# The Chrome for Testing build put inside Playwright's revision directories: 161.0.8219.4
+# matches Playwright 1.66.1's Chromium 161.0.8219.4. Independent
 # of CHROMIUM_REVISION, and it is the security patch level to bump.
-CHROME_FOR_TESTING_VERSION=159.0.8154.33
-CFT_SHA256_linux64_full=892ea184f6738de789b1e3fc18f66ac8d7a1f55b473f688cb27fe0b1b55f409e
-CFT_SHA256_linux64_shell=50664258def7bad1793d527b30c900540b668462686e3cc5862e65036652a190
-CFT_SHA256_linux_arm64_full=84e7ec54c9e3d7d03435fda89a2e71cef7e5117b2abd5e2fafa8d7f3521963b7
-CFT_SHA256_linux_arm64_shell=6f08e46a33caa8940b6ac77c082d187b6e4cbf099997eea28dbed75dd1050432
-CFT_SHA256_mac_arm64_full=00b33fd0c8dc9b5ef33301763df177a566424cce328be303c1736581c4a09ffe
-CFT_SHA256_mac_arm64_shell=f3e5fa5eb5c4803024fd3e198175cddd6cbd40dfd9e2aef75c2d3bf924010457
-CFT_SHA256_mac_x64_full=e8f2f419e9dbff7599def39acedffd5ef6897891c834f874c28fe436344f43f3
-CFT_SHA256_mac_x64_shell=d251b6d9e535c6cf5413ec948e1ef55156f4473956f9f452ff4cad3ba1474c97
+CHROME_FOR_TESTING_VERSION=161.0.8219.4
+CFT_SHA256_linux64_full=bab3d35844e4db61a3393fef2347fb6c8f41d2e8a5eaafb2aa87e4696684d859
+CFT_SHA256_linux64_shell=5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430
+CFT_SHA256_linux_arm64_full=bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174
+CFT_SHA256_linux_arm64_shell=92677b97e77ff53aea4b4711b03521179adb880d199b90ba0b838e17273ec5e9
+CFT_SHA256_mac_arm64_full=8a19ebf4f00a0c1a45565d5bdba8d256dcdca26c1abc467515b01e0ad95a85bf
+CFT_SHA256_mac_arm64_shell=e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7
+CFT_SHA256_mac_x64_full=4409170ff479014c6404d35de9bb9cee90406d3b3454dfadb5a367981fc27c5b
+CFT_SHA256_mac_x64_shell=92462e2436870bcefffb92ddcfc02d3f6132cd121761d48aa97819ba984b321a
 
 # node_sha256 OS ARCH: the pinned SHA-256 of node-vNODE_VERSION-OS-ARCH.tar.xz, or nothing.
 node_sha256() {
