@@ -67,7 +67,7 @@ function healthyDev(): { sys: FakeSystem; ctx: DevDoctorContext } {
     daemonCommand:
       'keyflap daemon --unprotected --approver phone --approver-origin https://b.tail1.ts.net:8766',
     chromium: async () => ({ ok: true }),
-    nodeVersion: '26.14.0',
+    nodeVersion: '26.15.1',
     local: {
       agents: () => [{ id: AGENT_ID, name: 'claude-code', revoked: false }],
       audit: () => ({ intact: true, entries: 12, brokenAt: null }),
@@ -81,8 +81,8 @@ const status = (r: Awaited<ReturnType<typeof runChecks>>, id: string) =>
   r.checks.find((c) => c.id === id)?.status;
 
 describe('keyflap doctor: Node version', () => {
-  it('accepts only Node 26.13.1 and newer', () => {
-    for (const v of ['26.13.1', 'v26.13.1', '26.14.0', '27.0.0']) {
+  it('accepts only Node 26.15.0 and newer', () => {
+    for (const v of ['26.15.0', 'v26.15.0', '26.15.1', '27.0.0']) {
       expect(nodeIsSupported(v), v).toBe(true);
     }
     for (const v of [
@@ -94,6 +94,8 @@ describe('keyflap doctor: Node version', () => {
       '24.22.3',
       '24.23.0',
       '25.9.0',
+      '26.14.0',
+      '26.13.1',
       '26.13.0',
       '26.12.1',
       '26.12.0',
@@ -247,7 +249,7 @@ describe('keyflap doctor (service mode)', () => {
       owner: { uid: 1000, gid: 1000 },
       paths: P,
       chromium: async () => ({ ok: true }),
-      nodeVersion: '26.14.0',
+      nodeVersion: '26.15.1',
       admin: async <T>(socket: string, op: string) => {
         calls.push(`${socket} ${op}`);
         const r: Record<string, unknown> = {

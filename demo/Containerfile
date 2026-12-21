@@ -4,10 +4,10 @@
 #   podman build -f demo/Containerfile --ignorefile demo/Containerfile.dockerignore -t keyflap-demo .
 #   docker build -f demo/Containerfile -t keyflap-demo .      (docker reads the .dockerignore itself)
 #
-# Base: the Playwright image for the pinned Playwright 1.65.1 (Chromium revision 1255, see
+# Base: the Playwright image for the pinned Playwright 1.66.1 (Chromium revision 1260, see
 # packages/shim/package.json), Ubuntu 24.04. Pinned by the multi-arch index digest
 # (linux/amd64 + linux/arm64). Bump it together with Playwright.
-FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
@@ -15,11 +15,11 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
 
 # Use the same Node release as service mode, regardless of the base image's runtime.
 ARG TARGETARCH
-ARG NODE_VERSION=26.14.0
+ARG NODE_VERSION=26.15.1
 RUN set -eu; \
     case "$TARGETARCH" in \
-      amd64) arch=x64 sha=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c ;; \
-      arm64) arch=arm64 sha=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7 ;; \
+      amd64) arch=x64 sha=1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd ;; \
+      arm64) arch=arm64 sha=445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5 ;; \
       *) echo "unsupported TARGETARCH '$TARGETARCH'" >&2; exit 1 ;; \
     esac; \
     f="node-v$NODE_VERSION-linux-$arch.tar.gz"; \
