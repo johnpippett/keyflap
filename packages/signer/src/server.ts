@@ -17,12 +17,9 @@ import {
   type FillField,
   fillScope,
   type GrantedApproval,
-  HANDOFF_GRANT_MAX_MS,
   handoffSignInClientDataHash,
   isGrantedApproval,
   isUserVerifiedMethod,
-  MAX_APPROVAL_LIFETIME_MS,
-  MAX_GRANT_MS,
   nativeApproverDescriptor,
   nativeKeyId,
   nativePairingProofBytes,
@@ -57,13 +54,13 @@ import {
   writeFrame,
 } from './protocol.ts';
 import { loadPublicSuffixList, registrableDomain, rpIdAllowedForHost } from './psl.ts';
-import {
-  isHighRisk,
-  isHighRiskOrigin,
-  normalizeRiskDomain,
-  STRONG_APPROVAL_MAX_LIFETIME_MS,
-} from './risk.ts';
+import { isHighRisk, isHighRiskOrigin, normalizeRiskDomain } from './risk.ts';
 import { normalizeTotp, totpCode } from './totp.ts';
+import {
+  verifiedCheckGrantCreation,
+  verifiedCheckGrantUse,
+  verifiedCheckStrongRequirement,
+} from './verified.ts';
 
 const FLAG_UP = 0x01;
 const FLAG_UV = 0x04;
@@ -90,7 +87,6 @@ type Grant = GrantBase &
 type Check = Extract<ApprovalCheck, { ok: true }> | { ok: true; method: 'grant'; grant: Grant };
 
 const MAX_GRANTS = 256;
-const CLOCK_SKEW_MS = 30_000;
 
 export interface SignerHandlerOptions {
   store: KeyStore;
@@ -653,34 +649,33 @@ export class SignerHandler {
       }
       throw new SignerError('unknown_grant');
     }
-    if (now > g.until) {
-      this.grants.delete(g.grantId);
-      throw new SignerError('grant_expired');
-    }
-    if (s.expiresAt - s.issuedAt > MAX_APPROVAL_LIFETIME_MS) {
-      throw new SignerError('lifetime_too_long');
-    }
-    if (now > s.expiresAt) throw new SignerError('expired');
-    if (now + CLOCK_SKEW_MS < s.issuedAt) throw new SignerError('not_yet_valid');
-    if (
-      s.strong !== undefined ||
-      s.grant !== undefined ||
-      s.keepSignedIn !== undefined ||
-      s.handoff !== undefined
-    ) {
-      throw new SignerError('bad_statement');
-    }
-    if (s.userVerified !== false) throw new SignerError('uv_requires_phone_approver');
-    if (a.agentId !== g.agentId) throw new SignerError('grant_agent_mismatch');
-    if (s.kind !== g.kind) throw new SignerError('grant_kind_mismatch');
-    if (s.verifiedOrigin !== g.verifiedOrigin) throw new SignerError('grant_origin_mismatch');
-    if (s.rpId !== g.rpId) throw new SignerError('grant_rp_mismatch');
-    if (s.credentialId !== g.credentialId) throw new SignerError('grant_credential_mismatch');
-    if (g.kind === 'fill') {
-      const scope = parseScope(s.clientDataHash);
-      if (scope.length === 0 || !scope.every((f) => g.scope.includes(f))) {
-        throw new SignerError('grant_scope_mismatch');
-      }
+    const scopeOk =
+      g.kind !== 'fill' ||
+      (() => {
+        const scope = parseScope(s.clientDataHash);
+        return scope.length > 0 && scope.every((f) => g.scope.includes(f));
+      })();
+    const grantErr = verifiedCheckGrantUse({
+      now,
+      grantUntil: g.until,
+      issuedAt: s.issuedAt,
+      expiresAt: s.expiresAt,
+      hasDisallowedExtras:
+        s.strong !== undefined ||
+        s.grant !== undefined ||
+        s.keepSignedIn !== undefined ||
+        s.handoff !== undefined,
+      userVerifiedFlag: s.userVerified !== false,
+      agentMatches: a.agentId === g.agentId,
+      kindMatches: s.kind === g.kind,
+      originMatches: s.verifiedOrigin === g.verifiedOrigin,
+      rpMatches: s.rpId === g.rpId,
+      credentialMatches: s.credentialId === g.credentialId,
+      scopeMatches: scopeOk,
+    });
+    if (grantErr !== null) {
+      if (grantErr === 'grant_expired') this.grants.delete(g.grantId);
+      throw new SignerError(grantErr);
     }
     if (g.use === 'single') {
       if (typeof s.requestId !== 'string' || s.requestId.length === 0) {
@@ -756,8 +751,7 @@ export class SignerHandler {
       }
     }
     this.requireStrongIfHighRisk(sig, s, s.rpId);
-    this.checkGrant(sig, s, s.rpId, scope);
-    if (g.until - s.issuedAt > HANDOFF_GRANT_MAX_MS) throw new SignerError('grant_not_allowed');
+    this.checkGrant(sig, s, s.rpId, scope, true);
     if (this.usedApprovals.has(s.requestId)) throw new SignerError('approval_replayed');
     for (const f of FILL_FIELDS) {
       if (this.usedApprovals.has(`${s.requestId}\nfill:${f}`)) {
@@ -777,32 +771,39 @@ export class SignerHandler {
   }
 
   private requireStrongIfHighRisk(sig: Check, s: ApprovalStatement, domain: string): void {
-    if (
-      s.strong !== true &&
-      !isHighRisk(domain, this.highRisk) &&
-      !isHighRiskOrigin(s.verifiedOrigin, this.highRisk)
-    ) {
-      return;
-    }
-    if (!isUserVerifiedMethod(sig.method)) throw new SignerError('user_verification_required');
-    if (s.expiresAt - s.issuedAt > STRONG_APPROVAL_MAX_LIFETIME_MS) {
-      throw new SignerError('lifetime_too_long');
-    }
+    const err = verifiedCheckStrongRequirement({
+      strongRequested: s.strong === true,
+      domainHighRisk: isHighRisk(domain, this.highRisk),
+      originHighRisk: isHighRiskOrigin(s.verifiedOrigin, this.highRisk),
+      userVerifiedMethod: isUserVerifiedMethod(sig.method),
+      issuedAt: s.issuedAt,
+      expiresAt: s.expiresAt,
+    });
+    if (err !== null) throw new SignerError(err);
   }
 
-  private checkGrant(sig: Check, s: ApprovalStatement, domain: string, scope: FillField[]): void {
+  private checkGrant(
+    sig: Check,
+    s: ApprovalStatement,
+    domain: string,
+    scope: FillField[],
+    isHandoff = false,
+  ): void {
     const g = s.grant;
     if (g === undefined) return;
     if (
-      sig.method === 'grant' ||
-      (s.kind !== 'webauthn.get' && s.kind !== 'fill') ||
-      (s.kind === 'fill' && scope.length === 0) ||
-      typeof s.credentialId !== 'string' ||
-      s.strong === true ||
-      isHighRisk(domain, this.highRisk) ||
-      isHighRiskOrigin(s.verifiedOrigin, this.highRisk) ||
-      g.until <= s.issuedAt ||
-      g.until - s.issuedAt > MAX_GRANT_MS
+      !verifiedCheckGrantCreation({
+        methodIsGrant: sig.method === 'grant',
+        kind: s.kind,
+        scopeNonEmpty: scope.length > 0,
+        hasCredentialId: typeof s.credentialId === 'string',
+        strongRequested: s.strong === true,
+        domainHighRisk: isHighRisk(domain, this.highRisk),
+        originHighRisk: isHighRiskOrigin(s.verifiedOrigin, this.highRisk),
+        issuedAt: s.issuedAt,
+        until: g.until,
+        isHandoff,
+      })
     ) {
       throw new SignerError('grant_not_allowed');
     }

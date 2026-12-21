@@ -1,4 +1,5 @@
 import { registrableDomain } from './psl.ts';
+import { verifiedHostMatchesRiskEntry } from './verified.ts';
 
 export const BUILTIN_HIGH_RISK: readonly string[] = [
   'gov',
@@ -187,7 +188,7 @@ export function isHighRisk(host: string, extra: readonly string[] = []): boolean
   const h = host.toLowerCase().replace(/\.$/, '');
   if (h !== 'localhost' && registrableDomain(h) === null) return true;
   for (const list of [BUILTIN_HIGH_RISK, extra]) {
-    for (const d of list) if (h === d || h.endsWith(`.${d}`)) return true;
+    for (const d of list) if (verifiedHostMatchesRiskEntry(h, d)) return true;
   }
   return false;
 }
