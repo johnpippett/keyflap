@@ -1,6 +1,6 @@
 import type { ManagedBrowser, StorageState } from '@aab/shim';
 import type { BrowserContext, Page } from 'playwright';
-import type { AgentIdentity, Broker, CeremonyEvent } from './broker.ts';
+import type { AgentIdentity, Broker, CeremonyEvent, DirectBlock } from './broker.ts';
 import {
   cookieHash,
   type SavedOrigin,
@@ -44,8 +44,8 @@ interface Inflight {
   page: object | null;
   kind: CeremonyKind;
   claimed: boolean;
-  done: Promise<boolean>;
-  resolve(ok: boolean): void;
+  done: Promise<CeremonyOutcome | DirectBlock>;
+  resolve(outcome: CeremonyOutcome | DirectBlock): void;
 }
 interface Ended {
   page: object | null;
@@ -194,8 +194,13 @@ export class AgentSession {
     return [...this.filledSecrets];
   }
 
-  hasCeremony(kind: CeremonyKind, page: Page): boolean {
+  hasInflightCeremony(kind: CeremonyKind, page: Page): boolean {
     for (const c of this.inflight.values()) if (c.page === page && c.kind === kind) return true;
+    return false;
+  }
+
+  hasCeremony(kind: CeremonyKind, page: Page): boolean {
+    if (this.hasInflightCeremony(kind, page)) return true;
     return this.ended.has(this.now(), (r) => r.page === page && r.kind === kind);
   }
 
@@ -205,10 +210,14 @@ export class AgentSession {
     return page;
   }
 
+  clearEndedCeremonies(page: Page): void {
+    while (this.ended.take(this.now(), (r) => r.page === page)) {}
+  }
+
   private onCeremony(e: CeremonyEvent): void {
     if (e.phase === 'start') {
-      let resolve!: (ok: boolean) => void;
-      const done = new Promise<boolean>((r) => {
+      let resolve!: (outcome: CeremonyOutcome | DirectBlock) => void;
+      const done = new Promise<CeremonyOutcome | DirectBlock>((r) => {
         resolve = r;
       });
       const c: Inflight = { id: e.id, page: e.page, kind: e.kind, claimed: false, done, resolve };
@@ -221,11 +230,17 @@ export class AgentSession {
     const c = this.inflight.get(e.id);
     if (!c) return;
     this.inflight.delete(e.id);
-    c.resolve(e.ok);
-    if (!c.claimed) this.ended.put({ page: c.page, kind: c.kind, ok: e.ok }, this.now());
+    c.resolve(typeof e.blocked === 'object' ? e.blocked : e.ok ? 'success' : 'denied');
+    if (!c.claimed && !e.blocked) {
+      this.ended.put({ page: c.page, kind: c.kind, ok: e.ok }, this.now());
+    }
   }
 
-  waitForCeremony(kind: CeremonyKind, page: Page, timeoutMs: number): Promise<CeremonyOutcome> {
+  waitForCeremony(
+    kind: CeremonyKind,
+    page: Page,
+    timeoutMs: number,
+  ): Promise<CeremonyOutcome | DirectBlock> {
     const toOutcome = (ok: boolean): CeremonyOutcome => (ok ? 'success' : 'denied');
     const current = [...this.inflight.values()].filter((c) => c.page === page && c.kind === kind);
     const live = current.at(-1);
@@ -233,9 +248,9 @@ export class AgentSession {
       const r = this.ended.take(this.now(), (x) => x.page === page && x.kind === kind);
       if (r) return Promise.resolve(toOutcome(r.ok));
     }
-    return new Promise<CeremonyOutcome>((resolve) => {
+    return new Promise<CeremonyOutcome | DirectBlock>((resolve) => {
       let settled = false;
-      const finish = (o: CeremonyOutcome) => {
+      const finish = (o: CeremonyOutcome | DirectBlock) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -250,7 +265,7 @@ export class AgentSession {
         attach: (c) => {
           c.claimed = true;
           this.waiters.delete(waiter);
-          void c.done.then((ok) => finish(toOutcome(ok)));
+          void c.done.then(finish);
         },
       };
       const timer = setTimeout(() => finish('timeout'), timeoutMs);

@@ -62,7 +62,7 @@ These are the contract. Each one needs at least one automated test. Do not weake
 1. The agent process never receives secret material: private keys, passwords, TOTP seeds, or TOTP codes.
 2. The origin used for any credential operation comes from the browser's trusted side (CDP / Playwright frame URL / extension API). Never from the agent, never from page-supplied data. The document's own security origin, also read on the trusted side, must equal it: a document with an opaque origin (a sandboxed page) or any other mismatch is denied.
 3. A credential is bound to its rpId (passkeys) or registrable domain (passwords). The broker enforces WebAuthn's rule that the rpId must be a registrable-domain suffix of the verified origin.
-4. No approval prompt is shown unless there is a live user intent captured out-of-band (section 8). Requests without one are auto-denied and logged.
+4. For hook-connected agents, the broker shows an approval prompt only when it has a live out-of-band user intent (section 8). The broker automatically denies and logs requests without a live intent. For direct MCP agents without a host hook, each approval prompt needs fresh user verification. The broker rejects `allow-for` grants for direct agents. The broker also applies a per-agent burst limit. Consecutive denials or timeouts start a stored escalating cooldown (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, the broker pauses the agent.
 5. The approval prompt shows only: the user's verbatim words, the verified origin, the agent's identity, and the credential type. Never text written by the agent or the page.
 6. Every signing or fill operation requires an approval decision under policy (section 9). High-risk origins always require fresh user verification on the approver device.
 7. The agent has no raw debugging access (CDP) to any browser the broker manages. It acts only through broker-mediated tools.
@@ -208,7 +208,8 @@ Problem: a hijacked agent can make any request look reasonable. The approval pro
 - The agent host forwards each raw user message to the broker's intent endpoint through a channel the model has no access to (separate unix socket or token held by the host process, never placed in model context).
 - The broker stores `{intentId, text, agentId, timestamp}` with a short TTL (default 10 minutes).
 - An approval request attaches the most recent live intent for that agent. The prompt shows its text verbatim with its timestamp.
-- No live intent: auto-deny.
+- For hook-connected agents (`intent_mode = 'hook'`), the broker automatically denies any request without a live intent.
+- Direct MCP agents (`--host mcp`, `intent_mode = 'direct'`) do not use the host intent socket. The broker attaches a fixed notice (`"Direct MCP request (no prompt hook)"`) and never uses agent or page text. Each request needs `ask-strong` fresh user verification. The broker rejects `allow-for` grants and single-use handoff sign-in grants. The broker limits each direct agent to 1 pending request and a maximum of 3 requests in 10 minutes. Consecutive denials or timeouts start a stored escalating cooldown (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, the broker pauses the agent until you run `keyflap agent resume`.
 - The approval signature covers the intent hash, so an approval cannot be replayed against a different request.
 
 v1 hosts: whatever self-hosted agent stacks are in use, via their message hooks or middleware. One reference integration is enough for v1.
@@ -228,7 +229,7 @@ Also per origin: session TTL, after which the broker clears that origin's cookie
 
 ## 10. Data model (SQLite, broker core)
 
-- `agents(id, name, public_key, created_at)`
+- `agents(id, name, public_key, created_at, token_hash, revoked_at, intent_mode, cooldown_strikes, cooldown_until, paused_until)`
 - `credentials(id, type[passkey|password|totp], rp_id, registrable_domain, user_handle, username, public_key, signer_ref, source, created_at)`
 - `policies(origin_pattern, agent_id, mode, session_ttl, updated_at)`
 - `intents(id, agent_id, text, created_at, expires_at)`

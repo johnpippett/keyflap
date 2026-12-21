@@ -3,6 +3,46 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Hookless direct MCP agent mode with escalating cooldown (2026-12-18)
+
+- **Schema and agent registry (`packages/core/src/db.ts`, `packages/core/src/agents.ts`).**
+  The `agents` table adds four columns:
+  `intent_mode TEXT NOT NULL DEFAULT 'hook' CHECK (intent_mode IN ('hook', 'direct'))`,
+  `cooldown_strikes INTEGER NOT NULL DEFAULT 0`, `cooldown_until INTEGER`, and
+  `paused_until INTEGER`. Current agents migrate to `'hook'`. All hook-connected agents keep
+  the strict out-of-band intent rule unchanged.
+- **Broker and handoff rules (`packages/core/src/broker.ts`, `packages/core/src/handoff.ts`).**
+  For `direct` agents, `Broker` and `HandoffManager` do not call `IntentStore.latestLive`.
+  They set `display.intentText` to the fixed broker notice `"Direct MCP request (no prompt hook)"`.
+  This obeys Invariant 5 because no agent or page text enters the prompt. They also set
+  `strong = true` on each request. This uses the current `packages/signer` fresh user
+  verification, 60 s statement lifetime, and `allow-for` rejection. This does not change
+  `packages/signer`, `packages/approver`, or `ios/`. `Broker.handoffSignInOffer` returns
+  `direct_strong_required` so direct-mode handoffs never issue non-strong sign-in grants.
+- **Burst limit and escalating cooldown.** Direct agents share a per-agent burst limit across
+  logins, enrollments, and handoffs. The broker limits each agent to 1 pending request
+  (`approval_pending`) and a maximum of 3 prompts in 10 minutes (`rate_limited`). Consecutive
+  user denials or timeouts (`approval_user_denied`, `approval_denied`, `approval_timeout`,
+  `handoff_cancelled`, `handoff_expired`) increase `cooldown_strikes` by 1. Strikes 1 to 4
+  store `cooldown_until` (`1m`, `5m`, `15m`, `1h`) and audit `agent.cooldown`. Strike 5 or more
+  stores `paused_until` until you run `keyflap agent resume`, and audits `agent.auto_paused`.
+  During a cooldown or pause, the broker immediately denies requests. It sends no phone push
+  and does not increase `cooldown_strikes`. When you approve a request, the broker resets
+  `cooldown_strikes` to `0` and audits `agent.cooldown_reset`.
+- **Agent port and dual-head intent guard (`packages/core/src/agent-port.ts`).** When the
+  broker blocks a direct agent, `AgentPort` returns non-secret `ToolError` guidance. The error
+  reports `cooldown_active` with remaining seconds, `agent_paused` with the
+  `keyflap agent resume` command, `rate_limited`, or `approval_pending`. When `intentGuard`
+  runs in `enforce` mode, `evaluateHeadA` still inspects each `browser_snapshot`.
+  `evaluateHeadB` does not run prompt-intent matching for `direct` agents when no prompt text
+  is present.
+- **CLI and doctor (`packages/cli`).** The CLI adds `keyflap agent add <name> --host mcp`,
+  `keyflap agent mode <id> [hook|direct]`, and `keyflap agent resume <id>`. Both dev mode and
+  service mode (`admin-ops.ts`) support these commands. `--host mcp` uses `direct` mode by
+  default and prints only `http://127.0.0.1:<port>/mcp` and the bearer token.
+  `doctor-hosts.ts` and `doctor.ts` do not run host-hook or container checks for `direct`
+  agents.
+
 ## Global allowlist-only policy mode (`--default-deny`, 2026-12-16)
 
 - **Default stays `ask`; opt-in `deny`.** `resolvePolicy` and `PolicyStore` take an optional

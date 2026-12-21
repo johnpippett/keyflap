@@ -17,7 +17,15 @@ that never lets the model run a command outside the sandbox
 
 ## Setup
 
-**Quickest path:** `keyflap setup --unprotected --host codex` (or `sudo keyflap setup --host
+**Hookless direct MCP mode (optional):** To add Keyflap over MCP without hooks or permission
+profiles, run `keyflap agent add codex --host mcp`. In service mode, run
+`sudo keyflap agent add codex --host mcp`. The command prints only
+`http://127.0.0.1:8765/mcp` and the bearer token. Each login needs fresh user verification.
+Keyflap rejects `allow-for` grants. Keyflap applies a burst limit and an escalating cooldown
+(`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses the agent
+until you run `keyflap agent resume <id>`.
+
+**Quickest path (hook mode):** `keyflap setup --unprotected --host codex` (or `sudo keyflap setup --host
 codex` in service mode) creates the agent, stores its token in a 0600 file, merges the hook
 into `~/.codex/hooks.json` after showing the diff (backup kept), and prints what it never
 edits: the `config.toml` part (TOML) and the `export KEYFLAP_AGENT_TOKEN="$(cat <token file>)"`

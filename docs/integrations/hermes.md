@@ -1,9 +1,39 @@
 # Hermes Agent integration
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) as a Keyflap agent
-host ([ARCHITECTURE.md section 8](../ARCHITECTURE.md#8-intent-binding)). Verified against
-Hermes 0.22.2 (commit `d923a5e`, 2026-10). It gets two connections to the broker, as Claude
-Code does ([claude-code.md](claude-code.md)):
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) works with Keyflap
+in two modes. **Direct MCP mode** needs no Hermes plugins, no containers, and no chat-platform
+limits. **Hook mode** records gateway direct messages verbatim as live intent.
+
+## Direct MCP mode (no Hermes changes, any chat platform or CLI)
+
+Register a direct MCP agent. The `--host mcp` option sets `intent_mode` to `direct` by default:
+
+```sh
+keyflap agent add hermes --host mcp   # service mode: sudo keyflap agent add hermes --host mcp
+```
+
+The command prints only the MCP endpoint (`http://127.0.0.1:8765/mcp`) and the agent bearer
+token. Add the `mcp_servers.keyflap` block to `~/.hermes/config.yaml`. Set
+`KEYFLAP_AGENT_TOKEN` in `~/.hermes/.env`. Direct mode needs no Hermes plugin, no Docker
+`terminal.backend` setting, and no custom profile. It works with Telegram, the web UI,
+`hermes chat` CLI, and other Hermes interfaces.
+
+Each login still needs your approval with fresh user verification on your phone. Keyflap
+rejects `allow-for` grants. Keyflap limits each direct agent to 1 pending request and a
+maximum of 3 requests in 10 minutes. Consecutive denials or timeouts start an escalating
+cooldown (`1m`, `5m`, `15m`, `1h`). After 5 consecutive denials or timeouts, Keyflap pauses
+the agent until you run `keyflap agent resume <id>`.
+
+To change a registered agent between modes, run `keyflap agent mode <id> direct` or
+`keyflap agent mode <id> hook`. For `direct` agents, `keyflap doctor` does not run Hermes
+plugin or container checks.
+
+## Hook mode (optional, gateway direct messages with verbatim intent)
+
+Use hook mode when you want the approval card to show your own direct messages verbatim
+([ARCHITECTURE.md section 8](../ARCHITECTURE.md#8-intent-binding)). We verified this setup
+against Hermes 0.22.2 (commit `d923a5e`, 2026-10). It gets two connections to the broker, as
+Claude Code does ([claude-code.md](claude-code.md)):
 
 | Connection | Who uses it | Credential | What it can do |
 |---|---|---|---|

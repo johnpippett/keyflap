@@ -210,6 +210,22 @@ async function runAdmin(args: string[]): Promise<void> {
         agentList(cmd, out);
         return;
       }
+      case 'agent-mode': {
+        const { agentMode } = await import('./agent.ts');
+        if (!agentMode(cmd, out)) {
+          console.error(`keyflap: no active agent with id ${cmd.id}`);
+          process.exit(1);
+        }
+        return;
+      }
+      case 'agent-resume': {
+        const { agentResume } = await import('./agent.ts');
+        if (!agentResume(cmd, out)) {
+          console.error(`keyflap: no active agent with id ${cmd.id}`);
+          process.exit(1);
+        }
+        return;
+      }
       case 'agent-revoke': {
         const { agentRevoke } = await import('./agent.ts');
         if (!agentRevoke(cmd, out)) {
