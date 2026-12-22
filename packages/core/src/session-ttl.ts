@@ -7,6 +7,13 @@ import type { AgentSession, AgentSessions } from './sessions.ts';
 export const DEFAULT_SESSION_SWEEP_MS = 30_000;
 
 const MAX_FAILURES = 3;
+const MAX_BACKOFF_MS = 5 * 60_000;
+const BASE_BACKOFF_MS = 30_000;
+
+interface FailureState {
+  count: number;
+  nextAttemptAt: number;
+}
 
 export class SessionTtl {
   private readonly broker: Broker;
@@ -17,7 +24,7 @@ export class SessionTtl {
   private readonly now: () => number;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly unsubscribe: () => void;
-  private readonly failures = new Map<string, number>();
+  private readonly failures = new Map<string, FailureState>();
   private lastOptins: Set<string> | null = null;
   private sweeping: Promise<void> | null = null;
 
@@ -125,7 +132,8 @@ export class SessionTtl {
         if (ttl === null) continue;
         const now = this.now();
         if (siteClocks.some((x) => now < x.startedAt + ttl)) continue;
-        for (const x of siteClocks) this.repo.deleteClock(x.agentId, x.origin);
+        const failState = this.failures.get(siteKey);
+        if (failState && now < failState.nextAttemptAt) continue;
         if (session) {
           const r = await session.clearSite(c.origin);
           this.audit('session.cleared', {
@@ -149,15 +157,19 @@ export class SessionTtl {
             via: 'ttl',
           });
         }
+        for (const x of siteClocks) {
+          this.repo.deleteClockIfUnchanged(x.agentId, x.origin, x.startedAt);
+        }
+        this.failures.delete(siteKey);
         this.failures.delete(key);
       } catch {
-        const failures = (this.failures.get(key) ?? 0) + 1;
-        this.failures.set(key, failures);
-        if (
-          failures < MAX_FAILURES &&
-          !this.repo.clocks(c.agentId).some((x) => x.origin === c.origin)
-        ) {
-          this.repo.upsertClock(c);
+        const site = siteOfHost(c.host);
+        const siteKey = `${c.agentId}\n${site}`;
+        const failures = (this.failures.get(siteKey)?.count ?? 0) + 1;
+        const delay = Math.min(BASE_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
+        this.failures.set(siteKey, { count: failures, nextAttemptAt: this.now() + delay });
+        if (failures >= MAX_FAILURES && this.sessions.peek(c.agentId)) {
+          await this.sessions.close(c.agentId).catch(() => {});
         }
         this.audit('session.clear_failed', { agentId: c.agentId, origin: c.origin, failures });
       }

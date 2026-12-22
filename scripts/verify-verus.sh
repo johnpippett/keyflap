@@ -70,15 +70,16 @@ if ! command -v rustc >/dev/null 2>&1; then
   exit 1
 fi
 
-verified_files=(
-  "verification/verus/src/totp.rs"
-  "verification/verus/src/policy.rs"
-)
+mapfile -t verified_files < <(find verification/verus/src -type f -name '*.rs' ! -path 'verification/verus/src/lib.rs' | LC_ALL=C sort)
+if (( ${#verified_files[@]} == 0 )); then
+  echo "verify-verus: no verified Rust modules found under verification/verus/src" >&2
+  exit 1
+fi
 
-bypass_pattern='\b(assume|admit|external_body|external|external_fn_specification|external_type_specification|assume_specification|exec_allows_no_decreases_clause)\b'
+bypass_pattern='\b(assume|admit|external_body|external|external_fn_specification|external_type_specification|external_trait_specification|external_trait_extension|external_derive|assume_specification|exec_allows_no_decreases_clause|verus_keep_ghost)\b'
 
-if grep -nE "$bypass_pattern|\bunsafe\b" "${verified_files[@]}"; then
-  echo "verify-verus: forbidden proof bypass or unsafe keyword in verified module" >&2
+if grep -nE "$bypass_pattern|\bunsafe\b|#\[cfg\(" "${verified_files[@]}"; then
+  echo "verify-verus: forbidden proof bypass, unsafe, or cfg attribute in verified module" >&2
   exit 1
 fi
 

@@ -56,6 +56,7 @@ export class SignerClient {
   private readonly closeListeners: ((err: Error) => void)[] = [];
 
   constructor(socketPath: string, channelKey: Buffer) {
+    if (channelKey.length < 32) throw new Error('channel key too short');
     this.key = channelKey;
     assertUnixSocketPath(socketPath, 'signer socket');
     this.socket = connect(socketPath);

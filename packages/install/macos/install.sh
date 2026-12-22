@@ -78,14 +78,30 @@ chain_problem() {
   done
 }
 
-# not_root_only PATH: chain_problem, and for a directory anything inside it.
+# not_root_only PATH: chain_problem, and for a directory anything inside it (including symlink
+# targets).
 not_root_only() {
-  local bad
+  local bad uid link target
   bad=$(chain_problem "$1")
   if [[ -n $bad ]]; then echo "$bad"; return 0; fi
   if [[ -d $1 ]]; then
-    bad=$(find "$1" ! -type l \( ! -user 0 -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null | head -1)
-    if [[ -n $bad ]]; then echo "$bad (not root-owned, or writable by group or others)"; return 0; fi
+    bad=''
+    while IFS= read -r bad; do
+      [[ -n $bad ]] || continue
+      echo "$bad (not root-owned, or writable by group or others)"
+      return 0
+    done < <(find "$1" ! -type l \( ! -user 0 -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null)
+    while IFS= read -r -d '' link; do
+      uid=$(stat -f %u "$link" 2>/dev/null) || { echo "$link (unreadable symlink)"; return 0; }
+      if [[ $uid != 0 ]]; then echo "$link (symlink owned by uid $uid)"; return 0; fi
+      target=$(readlink -f "$link" 2>/dev/null || true)
+      [[ -n $target && -e $target ]] || { echo "$link (dangling or cyclic symlink)"; return 0; }
+      if [[ $target != "$1/"* ]]; then
+        bad=$(chain_problem "$target")
+        if [[ -n $bad ]]; then echo "$link -> $bad"; return 0; fi
+        if [[ -d $target ]]; then echo "$link (directory symlink pointing outside $1)"; return 0; fi
+      fi
+    done < <(find "$1" -type l -print0 2>/dev/null)
   fi
 }
 
@@ -358,7 +374,14 @@ if [[ $password_source == none ]]; then password_source=''; no_password_source=1
 read_kept_source() {
   kept_kind='' kept_bin='' kept_sha='' kept_vault=''
   [[ -f $2 ]] || return 0
-  local line
+  local line bad
+  bad=$(not_root_only "$1")
+  [[ -z $bad ]] || die "cannot read the password manager connected in $2: existing Node at $1 is not root-only ($bad). Say what you want with --password-source proton-pass, 1password or none."
+  if quarantined "$1"; then
+    die "cannot read the password manager connected in $2: existing Node at $1 carries com.apple.quarantine. Say what you want with --password-source proton-pass, 1password or none."
+  fi
+  bad=$(not_root_only "$2")
+  [[ -z $bad ]] || die "cannot read the password manager connected in $2: $bad. Say what you want with --password-source proton-pass, 1password or none."
   [[ -x $1 ]] || die "cannot read the password manager connected in $2: there is no Node at $1. Say what you want with --password-source proton-pass, 1password or none."
   line=$("$1" -e '
     const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).sources ?? {};
@@ -734,6 +757,11 @@ fi
 
 if [[ -n $node_dir ]]; then
   cp -RL "$node_dir" "$stage/node"
+  bad=''
+  while IFS= read -r bad; do
+    [[ -n $bad ]] || continue
+    die "copied Node directory still contains a symlink: ${bad#"$stage/"}"
+  done < <(find "$stage/node" -type l)
 else
   # Verify and unpack the same root-owned copy (the release dir may be writable by you).
   if [[ -n $node_tarball ]]; then
@@ -766,31 +794,24 @@ else
   [[ $node_version == "v$NODE_VERSION" ]] || die "the runtime is not Node $NODE_VERSION"
 fi
 
-fresh_browser=0
 if [[ -n $browsers_dir ]]; then
   browser_is_current "$browsers_dir" full ||
     echo "install: warning: --browsers-dir has no $CHROME_FOR_TESTING_VERSION marker; you are vouching for its browser version" >&2
   mkdir "$stage/browsers"
   cp -R "$browsers_dir/chromium-$CHROMIUM_REVISION" "$stage/browsers/"
+  while IFS= read -r -d '' link; do
+    target=$(readlink -f "$link" || true)
+    [[ $target == "$stage/browsers/"* ]] || die "browser symlink points outside browsers: ${link#"$stage/"}"
+  done < <(find "$stage/browsers" -type l -print0)
 elif browser_is_current "$prefix/browsers" full; then
   # Upgrade: our pinned Chrome for Testing is already there, root-owned; keep it.
   cp -R "$prefix/browsers" "$stage/browsers"
+  while IFS= read -r -d '' link; do
+    target=$(readlink -f "$link" || true)
+    [[ $target == "$stage/browsers/"* ]] || die "browser symlink points outside browsers: ${link#"$stage/"}"
+  done < <(find "$stage/browsers" -type l -print0)
 else
-  progress_step 'Downloading Chromium' "downloading Chromium $CHROMIUM_REVISION (Playwright's installer)"
-  # Root runs Playwright's own installer from the root-owned copy in $stage. Only the full
-  # browser: macOS runs it in new headless mode, never the headless shell. On a terminal its
-  # per-10% lines move the bar; elsewhere they are dropped.
-  playwright_out=/dev/null
-  if [[ $pg_view -eq 1 ]]; then
-    playwright_out=$stage/chromium.progress
-    progress_watch playwright "$playwright_out"
-  fi
-  PLAYWRIGHT_BROWSERS_PATH=$stage/browsers "$stage/node/bin/node" \
-    "$stage/app/packages/shim/node_modules/playwright/cli.js" install --no-shell chromium >"$playwright_out"
-  [[ $playwright_out == /dev/null ]] || cat "$playwright_out"
-  fresh_browser=1
-fi
-if [[ $fresh_browser -eq 1 ]]; then
+  progress_step 'Downloading Chromium' "downloading Chrome for Testing $CHROME_FOR_TESTING_VERSION"
   install_chrome_for_testing "$stage/browsers" darwin arm64 full
 fi
 dequarantine "$stage/browsers"

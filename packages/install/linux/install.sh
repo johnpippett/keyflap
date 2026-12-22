@@ -44,10 +44,10 @@ die() {
 }
 [[ $EUID -eq 0 ]] || die "run as root (sudo)"
 
-# not_root_only PATH: prints the first thing that makes PATH changeable by someone other than
-# root (a parent directory, or for a directory anything inside it), or nothing.
-not_root_only() {
-  local real d uid mode bad
+# chain_problem PATH: prints why PATH (or an ancestor) can be changed by someone other than root,
+# or nothing.
+chain_problem() {
+  local real d uid mode
   real=$(readlink -f -- "$1" 2>/dev/null) || { echo "$1 (cannot be resolved)"; return 0; }
   [[ $real == "$1" ]] || { echo "$1 is a symbolic link (or has one on the way) to $real"; return 0; }
   [[ -e $real ]] || { echo "$1 (does not exist)"; return 0; }
@@ -59,9 +59,29 @@ not_root_only() {
     [[ $d == / ]] && break
     d=$(dirname -- "$d")
   done
-  if [[ -d $real ]]; then
-    bad=$(find "$real" ! -type l \( ! -user 0 -o -perm /022 \) -print -quit 2>/dev/null || echo "$real (unreadable)")
+}
+
+# not_root_only PATH: prints the first thing that makes PATH changeable by someone other than
+# root (a parent directory, or for a directory anything inside it, including symlink targets),
+# or nothing.
+not_root_only() {
+  local bad uid link target
+  bad=$(chain_problem "$1")
+  if [[ -n $bad ]]; then echo "$bad"; return 0; fi
+  if [[ -d $1 ]]; then
+    bad=$(find "$1" ! -type l \( ! -user 0 -o -perm /022 \) -print -quit 2>/dev/null || echo "$1 (unreadable)")
     if [[ -n $bad ]]; then echo "$bad (not root-owned, or writable by group or others)"; return 0; fi
+    while IFS= read -r -d '' link; do
+      uid=$(stat -c '%u' -- "$link" 2>/dev/null) || { echo "$link (unreadable symlink)"; return 0; }
+      if [[ $uid != 0 ]]; then echo "$link (symlink owned by uid $uid)"; return 0; fi
+      target=$(readlink -f -- "$link" 2>/dev/null || true)
+      [[ -n $target && -e $target ]] || { echo "$link (dangling or cyclic symlink)"; return 0; }
+      if [[ $target != "$1/"* ]]; then
+        bad=$(chain_problem "$target")
+        if [[ -n $bad ]]; then echo "$link -> $bad"; return 0; fi
+        if [[ -d $target ]]; then echo "$link (directory symlink pointing outside $1)"; return 0; fi
+      fi
+    done < <(find "$1" -type l -print0 2>/dev/null)
   fi
 }
 
@@ -295,7 +315,11 @@ if [[ $password_source == none ]]; then password_source=''; no_password_source=1
 read_kept_source() {
   kept_kind='' kept_bin='' kept_sha='' kept_vault=''
   [[ -f $2 ]] || return 0
-  local line
+  local line bad
+  bad=$(not_root_only "$1")
+  [[ -z $bad ]] || die "cannot read the password manager connected in $2: existing Node at $1 is not root-only ($bad). Say what you want with --password-source proton-pass, 1password or none."
+  bad=$(not_root_only "$2")
+  [[ -z $bad ]] || die "cannot read the password manager connected in $2: $bad. Say what you want with --password-source proton-pass, 1password or none."
   [[ -x $1 ]] || die "cannot read the password manager connected in $2: there is no Node at $1. Say what you want with --password-source proton-pass, 1password or none."
   line=$("$1" -e '
     const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).sources ?? {};
@@ -396,6 +420,10 @@ for input in "$bundle" "$node_tarball" "$node_dir" "$browsers_dir" "$tls_cert" "
   bad=$(not_root_only "$input")
   [[ -z $bad ]] || problem "$input can be changed by someone other than root: $bad. Copy it to a root-only directory first (sudo install -d -m 0700 /root/keyflap-input; sudo cp -r … /root/keyflap-input/)"
 done
+if [[ -e /opt/keyflap ]]; then
+  bad=$(chain_problem /opt/keyflap)
+  [[ -z $bad ]] || problem "/opt/keyflap can be changed by someone other than root: $bad"
+fi
 
 # Node: --node-dir, --node-tarball, the release's tarball, or a download.
 if [[ -z $node_dir && -z $node_tarball && -n $arch && -f $here/node-v$NODE_VERSION-linux-$arch.tar.xz ]]; then
@@ -611,6 +639,8 @@ fi
 
 if [[ -n $node_dir ]]; then
   cp -rL --no-preserve=ownership "$node_dir" "$stage/node"
+  bad=$(find "$stage/node" -type l -print -quit)
+  [[ -z $bad ]] || die "copied Node directory still contains a symlink: ${bad#"$stage/"}"
 else
   # Verify and unpack the same root-owned copy (the release dir may be writable by you).
   if [[ -n $node_tarball ]]; then
@@ -641,7 +671,6 @@ else
   [[ $node_version == "v$NODE_VERSION" ]] || die "the runtime is not Node $NODE_VERSION"
 fi
 
-fresh_browser=0
 if [[ -n $browsers_dir ]]; then
   browser_is_current "$browsers_dir" both ||
     echo "install: warning: --browsers-dir has no $CHROME_FOR_TESTING_VERSION marker; you are vouching for its browser version" >&2
@@ -649,24 +678,19 @@ if [[ -n $browsers_dir ]]; then
   for d in "$browsers_dir"/chromium-"$CHROMIUM_REVISION" "$browsers_dir"/chromium_headless_shell-"$CHROMIUM_REVISION"; do
     if [[ -d $d ]]; then cp -r --no-preserve=ownership "$d" "$stage/browsers/"; fi
   done
+  while IFS= read -r -d '' link; do
+    target=$(readlink -f "$link" || true)
+    [[ $target == "$stage/browsers/"* ]] || die "browser symlink points outside browsers: ${link#"$stage/"}"
+  done < <(find "$stage/browsers" -type l -print0)
 elif browser_is_current /opt/keyflap/browsers both; then
   # Upgrade: our pinned Chrome for Testing is already there, root-owned; keep it.
   cp -r /opt/keyflap/browsers "$stage/browsers"
+  while IFS= read -r -d '' link; do
+    target=$(readlink -f "$link" || true)
+    [[ $target == "$stage/browsers/"* ]] || die "browser symlink points outside browsers: ${link#"$stage/"}"
+  done < <(find "$stage/browsers" -type l -print0)
 else
-  progress_step 'Downloading Chromium' "downloading Chromium $CHROMIUM_REVISION (Playwright's installer)"
-  # Root runs Playwright's own installer from the root-owned copy in $stage. On a terminal its
-  # per-10% lines move the bar; elsewhere they are dropped.
-  playwright_out=/dev/null
-  if [[ $pg_view -eq 1 ]]; then
-    playwright_out=$stage/chromium.progress
-    progress_watch playwright "$playwright_out"
-  fi
-  PLAYWRIGHT_BROWSERS_PATH=$stage/browsers "$stage/node/bin/node" \
-    "$stage/app/packages/shim/node_modules/playwright/cli.js" install chromium >"$playwright_out"
-  [[ $playwright_out == /dev/null ]] || cat "$playwright_out"
-  fresh_browser=1
-fi
-if [[ $fresh_browser -eq 1 ]]; then
+  progress_step 'Downloading Chromium' "downloading Chrome for Testing $CHROME_FOR_TESTING_VERSION"
   install_chrome_for_testing "$stage/browsers" linux "$arch" both
 fi
 

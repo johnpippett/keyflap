@@ -25,7 +25,7 @@ const SLOW = { timeout: 90_000 };
 const PLAIN = `==> installing ${VERSION}
 ==> service users _keyflap-core, _keyflap-signer, _keyflap-web
 ==> code and runtime in /opt/keyflap
-==> downloading Chromium 1260 (Playwright's installer)
+==> downloading Chrome for Testing ${readFileSync(new URL('../linux/runtime-pins.sh', import.meta.url), 'utf8').match(/CHROME_FOR_TESTING_VERSION=([\d.]+)/)?.[1]}
 ==> credentials in /Library/Keyflap/credentials
 ==> data in /Library/Keyflap/data
 ==> letting _keyflap-signer read Tailscale's token in /Library/Tailscale
@@ -115,7 +115,6 @@ describe.runIf(canFakeMac)('macOS install.sh progress (a fake Mac in a user name
       STEPS.forEach((label, i) => {
         expect(log).toContain(`-- step ${i + 1} of ${STEPS.length}: ${label}`);
       });
-      expect(log).toContain('Chromium downloaded to');
       expect(log).toContain(`==== done: Installed Keyflap ${VERSION}`);
       expect(statSync(mac.log).mode & 0o777).toBe(0o600);
     },
@@ -167,12 +166,11 @@ describe.runIf(canFakeMac)('macOS install.sh progress (a fake Mac in a user name
 
   it('a command that fails on its own shows its last lines', SLOW, async () => {
     const mac = fakeMac();
-    const r = await runInFakeMac(mac, INSTALL, { tty: true, env: { FAKE_PLAYWRIGHT_FAIL: '1' } });
+    const r = await runInFakeMac(mac, INSTALL, { tty: true, env: { FAKE_CFT_FAIL: '1' } });
     expect(r.code).toBe(1);
     const text = render(r.out).text();
     expect(text).toContain('   ✗ Downloading Chromium');
-    expect(text).toContain('Stopped: a command failed (exit 1). Its last lines:');
-    expect(text).toContain('  Error: Download failure, code=1');
+    expect(text).toContain('the Chrome for Testing download failed');
   });
 
   it('Ctrl-C stops the frame and gives the cursor back', SLOW, async () => {

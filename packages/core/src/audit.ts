@@ -26,6 +26,8 @@ export class AuditLog {
   }
 
   append(eventType: string, payload: Record<string, unknown>): AuditRow {
+    if (eventType.includes('\n')) throw new Error('audit event type must not contain newlines');
+    if (this.db.isTransaction) return this.appendLocked(eventType, payload);
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const row = this.appendLocked(eventType, payload);

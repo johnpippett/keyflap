@@ -220,9 +220,28 @@ describe('Finding 3: SSRF blocking in AgentPort.open and launchManagedBrowser', 
     try {
       const ctx = await browser.newContext(async () => ({ ok: false, name: 'NotAllowedError' }));
       const page = await ctx.newPage();
-      await expect(page.goto('https://internal.example/')).rejects.toThrow(/ERR_ACCESS_DENIED/);
+      await expect(page.goto('https://internal.example/')).rejects.toThrow(
+        /ERR_TUNNEL_CONNECTION_FAILED/,
+      );
     } finally {
       await browser.close();
     }
+  });
+
+  it('blocks service worker registration in managed browser contexts', async () => {
+    const port = h.daemon.resolveAgent(h.agent.token)?.port;
+    if (!port) throw new Error('missing port');
+    const hitsBefore = target.hits.length;
+    await port.open(`http://rp.localhost:${target.port}/ok`);
+    const result = await h.page.evaluate(async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        return reg === undefined ? 'blocked' : 'registered';
+      } catch {
+        return 'blocked';
+      }
+    });
+    expect(result).toBe('blocked');
+    expect(target.hits.slice(hitsBefore)).not.toContain('/sw.js');
   });
 });

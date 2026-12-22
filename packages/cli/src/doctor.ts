@@ -1,5 +1,6 @@
 import { join, resolve, sep } from 'node:path';
 import { plainStyle, type TermStyle } from '@aab/approver';
+import { printable } from '@aab/core';
 import { type AddressState, addressPhase } from '@aab/signer/approver-address';
 import { OP_TOOL, PASS_CLI_TOOL, toolDir } from '@aab/sources';
 import { listenTarget, serveFor } from './approver-address.ts';
@@ -141,7 +142,7 @@ function hasOnlyDirectAgents(agents: AgentInfo[]): boolean {
 function claudeChecks(
   insp: ClaudeInspection,
   o: {
-    activeAgents: AgentInfo[];
+    activeAgents: AgentInfo[] | null;
     directOnly?: boolean;
     denyDir: string;
     home: string;
@@ -182,8 +183,6 @@ function claudeChecks(
   }
   const hasHook = insp.hookAgents.length > 0 || insp.hookViaPnpm;
   if (o.directOnly && !hasHook) return checks;
-  const active = new Set(o.activeAgents.filter((a) => !a.revoked).map((a) => a.id));
-  const live = insp.hookAgents.filter((id) => active.has(id));
   if (insp.hookViaPnpm) {
     checks.push({
       id: 'claude-hook',
@@ -191,31 +190,55 @@ function claudeChecks(
       detail: 'the keyflap hook runs through a package manager, whose banner reaches the model',
       fix: 'use the absolute-path hook command keyflap setup / keyflap agent add prints',
     });
-  } else if (live.length === 0) {
-    checks.push({
-      id: 'claude-hook',
-      status: 'fail',
-      detail:
-        insp.hookAgents.length === 0
-          ? 'no UserPromptSubmit hook forwards your prompts (every sign-in would be denied)'
-          : 'the keyflap hook names an agent that is revoked or unknown',
-      fix: setupFix,
-    });
-  } else {
-    const missing = live.filter((id) => {
-      const f = o.tokenFile(id);
-      return f !== null && !o.sys.exists(f);
-    });
+  } else if (o.activeAgents === null) {
     checks.push(
-      insp.mcp?.auth === 'headersHelper' && missing.length === live.length
+      insp.hookAgents.length === 0
         ? {
             id: 'claude-hook',
             status: 'fail',
-            detail: 'hook ok, but the agent token file for keyflap mcp-headers is missing',
-            fix: 'keyflap setup (agent step) stores it again with a new agent',
+            detail:
+              'no UserPromptSubmit hook forwards your prompts (every sign-in would be denied)',
+            fix: setupFix,
           }
-        : { id: 'claude-hook', status: 'ok', detail: `UserPromptSubmit hook for agent ${live[0]}` },
+        : {
+            id: 'claude-hook',
+            status: 'skip',
+            detail: `agent id in hook (${insp.hookAgents[0]}) cannot be verified without root (run with sudo)`,
+          },
     );
+  } else {
+    const active = new Set(o.activeAgents.filter((a) => !a.revoked).map((a) => a.id));
+    const live = insp.hookAgents.filter((id) => active.has(id));
+    if (live.length === 0) {
+      checks.push({
+        id: 'claude-hook',
+        status: 'fail',
+        detail:
+          insp.hookAgents.length === 0
+            ? 'no UserPromptSubmit hook forwards your prompts (every sign-in would be denied)'
+            : 'the keyflap hook names an agent that is revoked or unknown',
+        fix: setupFix,
+      });
+    } else {
+      const missing = live.filter((id) => {
+        const f = o.tokenFile(id);
+        return f !== null && !o.sys.exists(f);
+      });
+      checks.push(
+        insp.mcp?.auth === 'headersHelper' && missing.length === live.length
+          ? {
+              id: 'claude-hook',
+              status: 'fail',
+              detail: 'hook ok, but the agent token file for keyflap mcp-headers is missing',
+              fix: 'keyflap setup (agent step) stores it again with a new agent',
+            }
+          : {
+              id: 'claude-hook',
+              status: 'ok',
+              detail: `UserPromptSubmit hook for agent ${live[0]}`,
+            },
+      );
+    }
   }
   const paths = denyPaths(o.denyDir, o.home);
   const gaps: string[] = [];
@@ -860,9 +883,7 @@ async function serviceChecks(
     if (!onlyDirect || insp.mcp !== null || insp.hookAgents.length > 0 || insp.hookViaPnpm) {
       checks.push(
         ...claudeChecks(insp, {
-          activeAgents: root
-            ? (agents ?? [])
-            : insp.hookAgents.map((id) => ({ id, name: id, revoked: false })),
+          activeAgents: root ? (agents ?? []) : null,
           directOnly: onlyDirect,
           denyDir: paths.hookDir,
           home: ctx.home,
@@ -991,14 +1012,15 @@ export function formatReport(r: DoctorReport, st: TermStyle = plainStyle): strin
       : st.header(`doctor · ${r.mode === 'simple' ? 'simple install' : `${r.mode} mode`}`),
   ];
   for (const c of r.checks) {
-    const id = c.id.padEnd(15);
+    const id = printable(c.id).padEnd(15);
+    const detail = printable(c.detail);
     lines.push(
       `${indent(c.status)}${mark(c.status)}${c.status === 'fail' && st.level !== 0 ? '' : ' '}${
-        c.status === 'skip' ? st.dim(`${id} ${c.detail}`) : `${st.bold(id)} ${c.detail}`
+        c.status === 'skip' ? st.dim(`${id} ${detail}`) : `${st.bold(id)} ${detail}`
       }`,
     );
     if (c.fix && (c.status === 'fail' || c.status === 'warn')) {
-      lines.push(`    ${' '.repeat(15)} ${st.dim('fix:')} ${c.fix}`);
+      lines.push(`    ${' '.repeat(15)} ${st.dim('fix:')} ${printable(c.fix)}`);
     }
   }
   const fails = r.checks.filter((c) => c.status === 'fail').length;

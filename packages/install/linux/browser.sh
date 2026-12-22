@@ -111,8 +111,16 @@ install_chrome_for_testing() {
     mkdir -p "$browsers"
     cft_tmp=$(mktemp -d "$browsers/.cft.XXXXXX")
     url=https://storage.googleapis.com/chrome-for-testing-public/$CHROME_FOR_TESTING_VERSION/$platform/$asset
-    curl -fSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$cft_tmp/$asset" "$url" ||
-      cft_fail "the Chrome for Testing download failed: $url"
+    if [[ ${pg_view:-0} -eq 1 ]] && command -v progress_watch >/dev/null 2>&1; then
+      progress_watch curl "$cft_tmp/$asset.progress"
+      curl -fSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$cft_tmp/$asset" "$url" 2>"$cft_tmp/$asset.progress" || {
+        tr '\r' '\n' <"$cft_tmp/$asset.progress" | grep '^curl:' >&2 || true
+        cft_fail "the Chrome for Testing download failed: $url"
+      }
+    else
+      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$cft_tmp/$asset" "$url" ||
+        cft_fail "the Chrome for Testing download failed: $url"
+    fi
     expected=$(cft_sha256 "$platform" "$kind") || cft_fail "no pinned SHA-256 for $platform $kind"
     [[ -n $expected ]] || cft_fail "no pinned SHA-256 for $platform $kind"
     cft_hash_check "$cft_tmp/$asset" "$expected" ||

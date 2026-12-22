@@ -8,7 +8,7 @@ import {
   randomBytes,
   sign,
 } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readPrivateFile, writePrivateFileAtomic } from './private-file.ts';
 
 export interface PushSubscription {
   endpoint: string;
@@ -34,8 +34,9 @@ export class VapidKey {
   }
 
   static loadOrCreate(path: string): VapidKey {
-    if (existsSync(path)) {
-      const { pkcs8 } = JSON.parse(readFileSync(path, 'utf8')) as { pkcs8: string };
+    const raw = readPrivateFile(path, 'VAPID key', 64 * 1024);
+    if (raw !== null) {
+      const { pkcs8 } = JSON.parse(raw) as { pkcs8: string };
       return new VapidKey(
         createPrivateKey({ key: Buffer.from(pkcs8, 'base64'), format: 'der', type: 'pkcs8' }),
       );
@@ -44,7 +45,7 @@ export class VapidKey {
     const pkcs8 = (key.privateKey.export({ format: 'der', type: 'pkcs8' }) as Buffer).toString(
       'base64',
     );
-    writeFileSync(path, JSON.stringify({ pkcs8 }), { mode: 0o600, flag: 'wx' });
+    writePrivateFileAtomic(path, JSON.stringify({ pkcs8 }));
     return key;
   }
 

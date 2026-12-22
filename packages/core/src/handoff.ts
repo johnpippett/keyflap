@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  HandoffClip,
-  HandoffInput,
-  HandoffInputResult,
-  HandoffPort,
-  HandoffStartResult,
-  HandoffSurface,
-  HandoffView,
+import {
+  HANDOFF_KEYS,
+  type HandoffClip,
+  type HandoffInput,
+  type HandoffInputResult,
+  type HandoffPort,
+  type HandoffStartResult,
+  type HandoffSurface,
+  type HandoffView,
 } from '@aab/approver';
 import type { Frame, Page } from 'playwright';
 import { SENSITIVE_FIELDS_CSS } from './agent-port.ts';
@@ -833,6 +834,9 @@ export class HandoffManager {
           break;
         }
         case 'key':
+          if (!(HANDOFF_KEYS as readonly string[]).includes(input.key)) {
+            return { ok: false, reason: 'failed' };
+          }
           await withTimeout(page.keyboard.press(input.key), INPUT_TIMEOUT_MS);
           h.inputs.keys++;
           break;

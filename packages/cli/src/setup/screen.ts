@@ -115,9 +115,14 @@ function pieces(s: string): Piece[] {
   while (i < s.length) {
     if (s[i] === ESC && s[i + 1] === '[') {
       let j = i + 2;
-      while (j < s.length && !/[A-Za-z]/.test(s[j] as string)) j++;
-      out.push({ text: s.slice(i, j + 1), sgr: true });
-      i = j + 1;
+      while (j < s.length && /[0-9;]/.test(s[j] as string)) j++;
+      if (s[j] === 'm') {
+        out.push({ text: s.slice(i, j + 1), sgr: true });
+        i = j + 1;
+        continue;
+      }
+      while (j < s.length && !/[@-~]/.test(s[j] as string)) j++;
+      i = j < s.length ? j + 1 : s.length;
       continue;
     }
     const ch = String.fromCodePoint(s.codePointAt(i) as number);
@@ -590,7 +595,7 @@ export class KeyDecoder {
         let j = 1;
         while (j < rest.length && !/[A-Za-z~]/.test(rest[j] as string)) j++;
         if (j >= rest.length) {
-          this.partial = s.slice(i);
+          this.partial = s.slice(i).length > 32 ? '' : s.slice(i);
           break;
         }
         const seq = rest.slice(0, j + 1);
@@ -609,7 +614,13 @@ export class KeyDecoder {
       else if (ch === '\u007f' || ch === '\b') keys.push({ kind: 'backspace' });
       else if (ch === '\u0015') keys.push({ kind: 'clear' });
       else if (ch === '\t') keys.push({ kind: 'tab' });
-      else if (ch >= ' ') keys.push({ kind: 'char', ch });
+      else if (
+        ch >= ' ' &&
+        (ch.codePointAt(0) ?? 0) !== 0x7f &&
+        !((ch.codePointAt(0) ?? 0) >= 0x80 && (ch.codePointAt(0) ?? 0) <= 0x9f)
+      ) {
+        keys.push({ kind: 'char', ch });
+      }
     }
     return keys;
   }

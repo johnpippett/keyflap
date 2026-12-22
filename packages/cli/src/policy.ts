@@ -10,6 +10,7 @@ import {
   type PolicyMode,
   type PolicyRule,
   PolicyStore,
+  printable,
 } from '@aab/core';
 import { formatDuration } from './format.ts';
 
@@ -61,6 +62,24 @@ function describeRule(r: PolicyRule): string {
   return `${mode}${ttl}`;
 }
 
+function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  let lastErr: unknown;
+  for (let i = 0; i < 5; i++) {
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('SQLITE_BUSY') && !msg.includes('database is locked')) throw err;
+    }
+  }
+  throw lastErr;
+}
+
 export function policySet(
   opts: {
     dataDir: string;
@@ -75,25 +94,33 @@ export function policySet(
 ): PolicyRule | null {
   return withDb(opts.db ?? opts.dataDir, (db) => {
     const agentId = agentScope(db, opts.agent);
-    const rule = new PolicyStore(db).set(opts.site, agentId, {
-      ...(opts.mode !== null ? { mode: opts.mode } : {}),
-      ...(opts.allowForMs !== null ? { allowForMs: opts.allowForMs } : {}),
-      ...(opts.sessionTtlMs !== undefined ? { sessionTtlMs: opts.sessionTtlMs } : {}),
+    const rule = runImmediateTransaction(db, () => {
+      const next = new PolicyStore(db).set(opts.site, agentId, {
+        ...(opts.mode !== null ? { mode: opts.mode } : {}),
+        ...(opts.allowForMs !== null ? { allowForMs: opts.allowForMs } : {}),
+        ...(opts.sessionTtlMs !== undefined ? { sessionTtlMs: opts.sessionTtlMs } : {}),
+      });
+      if (next === null) {
+        new AuditLog(db).append('policy.removed', { pattern: opts.site, agentId });
+      } else {
+        new AuditLog(db).append('policy.set', {
+          pattern: next.pattern,
+          agentId,
+          mode: next.mode,
+          ...(next.allowForMs !== null ? { allowForMs: next.allowForMs } : {}),
+          ...(next.sessionTtlMs !== null ? { sessionTtlMs: next.sessionTtlMs } : {}),
+        });
+      }
+      return next;
     });
-    const who = agentId === ALL_AGENTS ? 'all agents' : `agent ${agentId}`;
+    const who = agentId === ALL_AGENTS ? 'all agents' : `agent ${printable(agentId)}`;
     if (rule === null) {
-      appendAudit(new AuditLog(db), 'policy.removed', { pattern: opts.site, agentId });
-      out(`Removed the rule for ${opts.site} (${who}): it set nothing.\n`);
+      out(`Removed the rule for ${printable(opts.site)} (${who}): it set nothing.\n`);
       return null;
     }
-    appendAudit(new AuditLog(db), 'policy.set', {
-      pattern: rule.pattern,
-      agentId,
-      mode: rule.mode,
-      ...(rule.allowForMs !== null ? { allowForMs: rule.allowForMs } : {}),
-      ...(rule.sessionTtlMs !== null ? { sessionTtlMs: rule.sessionTtlMs } : {}),
-    });
-    out(`${rule.pattern} (${who}): ${describeRule(rule)}. Applies from the next request.\n`);
+    out(
+      `${printable(rule.pattern)} (${who}): ${describeRule(rule)}. Applies from the next request.\n`,
+    );
     return rule;
   });
 }
@@ -104,15 +131,18 @@ export function policyRemove(
 ): boolean {
   return withDb(opts.db ?? opts.dataDir, (db) => {
     const agentId = opts.agent ?? ALL_AGENTS;
-    const removed = new PolicyStore(db).remove(opts.site, agentId);
-    if (!removed) {
-      throw new PolicyCliError(
-        `no rule for ${opts.site} (${agentId === ALL_AGENTS ? 'all agents' : `agent ${agentId}`})`,
-      );
-    }
-    appendAudit(new AuditLog(db), 'policy.removed', { pattern: opts.site, agentId });
-    out(`Removed the rule for ${opts.site}.\n`);
-    return true;
+    const removed = runImmediateTransaction(db, () => {
+      const ok = new PolicyStore(db).remove(opts.site, agentId);
+      if (!ok) {
+        throw new PolicyCliError(
+          `no rule for ${printable(opts.site)} (${agentId === ALL_AGENTS ? 'all agents' : `agent ${printable(agentId)}`})`,
+        );
+      }
+      new AuditLog(db).append('policy.removed', { pattern: opts.site, agentId });
+      return ok;
+    });
+    out(`Removed the rule for ${printable(opts.site)}.\n`);
+    return removed;
   });
 }
 
@@ -146,8 +176,10 @@ export function policyTable(rows: PolicyListing[]): string {
   const table = [
     ['SITE', 'AGENT', 'MODE', 'SESSION TTL'],
     ...rows.map((r) => [
-      r.site,
-      r.agentId === ALL_AGENTS ? '* (all)' : `${r.agentName ?? '(revoked)'} ${r.agentId}`,
+      printable(r.site),
+      r.agentId === ALL_AGENTS
+        ? '* (all)'
+        : `${printable(r.agentName ?? '(revoked)')} ${printable(r.agentId)}`,
       r.mode === 'allow-for'
         ? `allow-for ${formatDuration(r.allowForMs ?? 0)}`
         : r.mode === 'none'

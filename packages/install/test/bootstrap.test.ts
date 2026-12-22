@@ -85,8 +85,9 @@ function serve(dir: string): Promise<Served> {
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
     s.requests.push(path);
     const m = path.match(/^\/v([^/]+)\/([^/]+)$/);
-    const file = m ? join(dir, m[2] as string) : '';
-    if (!m || m[1] !== VERSION || !existsSync(file)) {
+    const name = m?.[2] ?? '';
+    const file = m && name !== '.' && name !== '..' ? join(dir, name) : '';
+    if (!m || m[1] !== VERSION || !file || !existsSync(file)) {
       res.writeHead(404).end();
       return;
     }

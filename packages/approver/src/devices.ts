@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { ApnsEnvironment } from './apns.ts';
+import { readPrivateFile, writePrivateFileAtomic } from './private-file.ts';
 import type { PushSubscription } from './webpush.ts';
 
 export type DeviceKind = 'web' | 'native';
@@ -23,9 +23,8 @@ export class DeviceStore {
 
   constructor(path: string) {
     this.path = path;
-    this.devices = existsSync(path)
-      ? ((JSON.parse(readFileSync(path, 'utf8')) as { devices: Device[] }).devices ?? [])
-      : [];
+    const raw = readPrivateFile(path, 'device store', 1024 * 1024);
+    this.devices = raw !== null ? ((JSON.parse(raw) as { devices: Device[] }).devices ?? []) : [];
   }
 
   list(): readonly Device[] {
@@ -90,8 +89,6 @@ export class DeviceStore {
   }
 
   private flush(): void {
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ devices: this.devices }), { mode: 0o600 });
-    renameSync(tmp, this.path);
+    writePrivateFileAtomic(this.path, JSON.stringify({ devices: this.devices }));
   }
 }

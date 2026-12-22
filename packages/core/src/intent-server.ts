@@ -1,5 +1,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AgentRegistry } from './agents.ts';
 import type { Broker } from './broker.ts';
@@ -18,13 +26,36 @@ export function loadOrCreateHostToken(path: string): string {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
   }
-  const st = lstatSync(path);
-  if (!st.isFile()) throw new Error(`host token: ${path} is not a regular file`);
-  if ((st.mode & 0o077) !== 0) {
-    throw new Error(`host token: ${path} is accessible to other users; chmod 600 it or delete it`);
+  let fd = -1;
+  let token: string;
+  try {
+    try {
+      fd = openSync(
+        path,
+        constants.O_RDONLY |
+          constants.O_NOFOLLOW |
+          (constants.O_NONBLOCK ?? 0) |
+          (constants.O_NOCTTY ?? 0),
+      );
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ELOOP') {
+        throw new Error(`host token: ${path} is not a regular file`);
+      }
+      throw err;
+    }
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error(`host token: ${path} is not a regular file`);
+    if ((st.mode & 0o077) !== 0) {
+      throw new Error(
+        `host token: ${path} is accessible to other users; chmod 600 it or delete it`,
+      );
+    }
+    if (st.size > 256) throw new Error(`host token: ${path} does not hold a valid token`);
+    fchmodSync(fd, 0o600);
+    token = readFileSync(fd, 'utf8').trim();
+  } finally {
+    if (fd >= 0) closeSync(fd);
   }
-  chmodSync(path, 0o600);
-  const token = readFileSync(path, 'utf8').trim();
   if (!TOKEN_RE.test(token)) throw new Error(`host token: ${path} does not hold a valid token`);
   return token;
 }

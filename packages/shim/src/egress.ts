@@ -267,6 +267,126 @@ export function checkEgressUrlSync(
   return { ok: true, needsDns: bare, port };
 }
 
+export interface EgressEndpoint {
+  address: string;
+  family: 4 | 6;
+}
+
+export type ResolvedEgress =
+  | {
+      ok: true;
+      host: string;
+      port: number;
+      address: string;
+      family: 4 | 6;
+      addresses: EgressEndpoint[];
+    }
+  | { ok: false; reason: string };
+
+export async function resolveEgress(
+  rawUrl: string,
+  policy: EgressPolicy = {},
+  opts: { allowWebSocket?: boolean; failOnDnsError?: boolean } = {},
+): Promise<ResolvedEgress> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { ok: false, reason: 'invalid_url' };
+  }
+  const sync = checkEgressUrlSync(rawUrl, policy, opts);
+  if (!sync.ok) return sync;
+  const port = url.port ? Number(url.port) : defaultPortFor(url.protocol);
+  const host = url.hostname.toLowerCase();
+  const bare = stripBrackets(host).replace(/\.+$/, '');
+  const blockPrivate = policy.blockPrivateNetworks === true;
+  if (isIpLiteralHost(host)) {
+    const family = isIP(bare);
+    if (family !== 4 && family !== 6) return { ok: false, reason: 'invalid_ip' };
+    return {
+      ok: true,
+      host: bare,
+      port,
+      address: bare,
+      family,
+      addresses: [{ address: bare, family }],
+    };
+  }
+  if (!sync.needsDns) {
+    const resolveDns =
+      policy.dnsLookup ?? ((h: string) => lookup(h, { all: true, verbatim: true }));
+    let addrs: readonly { address: string; family: number }[] = [];
+    try {
+      addrs = await resolveDns(bare);
+    } catch {
+      addrs = [];
+    }
+    if (addrs.length > 0) {
+      const endpoints: EgressEndpoint[] = [];
+      for (const a of addrs) {
+        const problem = classifyIpAddress(a.address, true);
+        if (problem !== 'loopback_ip') return { ok: false, reason: problem ?? 'non_loopback_ip' };
+        const fam = isIP(a.address);
+        if (fam === 4 || fam === 6) endpoints.push({ address: a.address, family: fam });
+      }
+      if (endpoints.length > 0) {
+        endpoints.sort((a, b) => a.family - b.family);
+        const first = endpoints[0] as EgressEndpoint;
+        return {
+          ok: true,
+          host: bare,
+          port,
+          address: first.address,
+          family: first.family,
+          addresses: endpoints,
+        };
+      }
+    }
+    return {
+      ok: true,
+      host: bare,
+      port,
+      address: '127.0.0.1',
+      family: 4,
+      addresses: [
+        { address: '127.0.0.1', family: 4 },
+        { address: '::1', family: 6 },
+      ],
+    };
+  }
+  const resolveDns = policy.dnsLookup ?? ((h: string) => lookup(h, { all: true, verbatim: true }));
+  let addrs: readonly { address: string; family: number }[];
+  try {
+    addrs = await resolveDns(sync.needsDns);
+  } catch {
+    return { ok: false, reason: 'dns_lookup_failed' };
+  }
+  if (addrs.length === 0) {
+    return { ok: false, reason: 'dns_lookup_failed' };
+  }
+  const endpoints: EgressEndpoint[] = [];
+  for (const a of addrs) {
+    const problem = classifyIpAddress(a.address, blockPrivate);
+    if (problem) return { ok: false, reason: problem };
+    if (classifyIpAddress(a.address, true) !== null && hasPort(policy.blockedPorts, port)) {
+      return { ok: false, reason: 'blocked_port' };
+    }
+    const cleanAddr = stripBrackets(a.address);
+    const fam = isIP(cleanAddr);
+    if (fam !== 4 && fam !== 6) return { ok: false, reason: 'invalid_ip' };
+    endpoints.push({ address: cleanAddr, family: fam });
+  }
+  const first = endpoints[0] as EgressEndpoint;
+  return {
+    ok: true,
+    host: sync.needsDns,
+    port,
+    address: first.address,
+    family: first.family,
+    addresses: endpoints,
+  };
+}
+
 export async function checkEgress(
   rawUrl: string,
   policy: EgressPolicy = {},

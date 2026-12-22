@@ -159,20 +159,15 @@ describe.skipIf(skipReason !== null)(`invariant 1: service mode (${where})`, () 
     const auditTypes = ['passkey.created', 'passkey.signed', 'admin.request', 'daemon.service'];
     const phoneBefore = phoneDecisions().length;
     const auditBefore = auditEvents(h, auditTypes).length;
-    const r = h.as(
-      L.agentUser,
-      [
-        L.node,
-        `${L.probeDir}/legit.ts`,
-        JSON.stringify({
-          mcpUrl: env.mcpUrl,
-          token: env.agentToken,
-          agentId: env.agentId,
-          rp: env.rpUrl,
-        }),
-      ],
-      { timeoutMs: 240_000 },
-    );
+    const r = h.as(L.agentUser, [L.node, `${L.probeDir}/legit.ts`], {
+      input: JSON.stringify({
+        mcpUrl: env.mcpUrl,
+        token: env.agentToken,
+        agentId: env.agentId,
+        rp: env.rpUrl,
+      }),
+      timeoutMs: 240_000,
+    });
     expect(r.status, r.stderr).toBe(0);
     const out = JSON.parse(r.stdout) as Record<string, unknown>;
     expect(out.signup).toBe(`${env.rpUrl}account`);
@@ -232,15 +227,10 @@ describe.skipIf(skipReason !== null)(`invariant 1: service mode (${where})`, () 
 
     const before = phoneDecisions().length;
     restartCore(h);
-    const p = h.as(
-      L.agentUser,
-      [
-        L.node,
-        `${L.probeDir}/persisted.ts`,
-        JSON.stringify({ mcpUrl: env.mcpUrl, token: env.agentToken, rp: env.rpUrl }),
-      ],
-      { timeoutMs: 120_000 },
-    );
+    const p = h.as(L.agentUser, [L.node, `${L.probeDir}/persisted.ts`], {
+      input: JSON.stringify({ mcpUrl: env.mcpUrl, token: env.agentToken, rp: env.rpUrl }),
+      timeoutMs: 120_000,
+    });
     expect(p.status, p.stderr).toBe(0);
     expect(JSON.parse(p.stdout)).toEqual({
       url: `${env.rpUrl}account`,
