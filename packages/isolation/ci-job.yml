@@ -1,5 +1,5 @@
 # CI job for the isolation suite: paste under `jobs:` in .github/workflows/ci.yml.
-# Not used for now: the suite runs locally before each push (CLAUDE.md), to save CI minutes.
+# Not used for now: the suite runs locally before each push (AGENTS.md), to save CI minutes.
 # Not committed there because pushing workflow files needs a token with the `workflow`
 # scope. The main `check` job stays as it is. Docker on ubuntu-latest (the harness runs the
 # container privileged with a private cgroup namespace, the usual recipe for systemd in

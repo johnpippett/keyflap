@@ -370,7 +370,7 @@ intents or file changes through the other.
 
 Rejected:
 
-- **An MCP tool.** CLAUDE.md: "no MCP tool input may reach policy or approvals". It would also
+- **An MCP tool.** AGENTS.md: "no MCP tool input may reach policy or approvals". It would also
   grow the pinned tool list. Cost: MCP-only agents can't request changes (decision 3).
 - **The MCP HTTP endpoint.** Loopback TCP is reachable by every uid; the socket adds the uid
   layer.
@@ -558,7 +558,7 @@ the view; ignore the wait period; disable rate limits; disable the `handoff_open
   it except the one-per-intent rate limit (decision 5).
 - **Inv 6: strengthened.** The signer floor for modes, grants ended at once on narrowing, and
   `agentId` signed.
-- **CLAUDE.md "no MCP tool input may reach policy or approvals": respected** (CLI only). The
+- **AGENTS.md "no MCP tool input may reach policy or approvals": respected** (CLI only). The
   bullet should be reworded to: "agent-originated changes go only through `request.sock` and apply
   only as monotonic tightening or after a signer-verified owner approval".
 
@@ -576,7 +576,7 @@ the view; ignore the wait period; disable rate limits; disable the `handoff_open
 - **integrations:** `service-mode.md` (request socket, `policy migrate`, `changes.agentRequests`);
   `claude-code.md` (`AAB_AGENT_TOKEN`, `request wait`, agent guidance); `phone-approver.md` and
   `ios-app.md` (cards, Changes, Undo, digest).
-- **CLAUDE.md:** layout lines, commands, the non-negotiable rewording.
+- **AGENTS.md:** layout lines, commands, the non-negotiable rewording.
 
 ## Not in this plan
 

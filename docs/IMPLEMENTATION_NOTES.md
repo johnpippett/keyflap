@@ -8,7 +8,7 @@ from or tightens the design. Keep this current.
 - **Node.js 26.15.1 and `>=26.15.0` floor.** `.node-version`, CI workflows,
   `packages/install/linux/runtime-pins.sh`, and `demo/Containerfile` move from Node.js `26.14.0`
   to `26.15.1` with verified official SHA-256 checksums. `package.json` (`engines.node`),
-  `packages/cli/src/doctor.ts` (`MIN_NODE`), and `.claude/skills/verify-aab/scripts/launch.sh`
+  `packages/cli/src/doctor.ts` (`MIN_NODE`), and `.agents/skills/verify-aab/scripts/launch.sh`
   raise the minimum Node.js floor from `26.13.1` to `26.15.0` for the 2026-12-07 Node.js
   security release (including `CVE-2026-143941`, `CVE-2026-143942`, `CVE-2026-143943`,
   `CVE-2026-143948`, and OpenSSL `3.5.10`).

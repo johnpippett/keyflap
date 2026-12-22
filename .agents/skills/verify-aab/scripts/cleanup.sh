@@ -87,7 +87,7 @@ if [[ $fail == 0 ]]; then result cleanup PASS "no strays; evidence kept"; else r
   echo "## Files in this evidence dir"
   (cd "$EVID" && find . -type f | sort | sed 's/^/- /')
   echo
-  echo "Repeat: scripts/launch.sh, scripts/doctor.sh, scripts/drive.sh <feature>, scripts/cleanup.sh (see .claude/skills/verify-aab/SKILL.md)."
+  echo "Repeat: scripts/launch.sh, scripts/doctor.sh, scripts/drive.sh <feature>, scripts/cleanup.sh (see .agents/skills/verify-aab/SKILL.md)."
 } >"$EVID/run-record.md"
 
 

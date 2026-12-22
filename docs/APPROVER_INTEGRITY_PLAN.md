@@ -106,5 +106,5 @@ stops a core that rewrites the page.
 ## Docs
 
 IMPLEMENTATION_NOTES (status, this section, the M4 limit closed in service mode),
-`phone-approver.md`, `service-mode.md`, ISOLATION_PLAN (who serves the page), CLAUDE.md
+`phone-approver.md`, `service-mode.md`, ISOLATION_PLAN (who serves the page), AGENTS.md
 layout, SESSIONS_PLAN (P4 dropped).

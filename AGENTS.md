@@ -1,7 +1,9 @@
 # Keyflap
 
 Local broker that signs AI agents into websites (passkeys, passwords + TOTP) without the agent ever
-holding a secret. Design contract: `docs/ARCHITECTURE.md`. Deviations and decisions:
+holding a secret. AI usage policy: `AI_POLICY.md` (Anthropic models may use Keyflap and read the
+repo for user setup only; no development or contributions). Design contract: `docs/ARCHITECTURE.md`.
+Deviations and decisions:
 `docs/IMPLEMENTATION_NOTES.md` — read relevant sections before changing security-relevant code and
 record new deviations there; search its `##` headings (`rg '^## ' docs/IMPLEMENTATION_NOTES.md`)
 instead of reading the ~357 KB file whole.
