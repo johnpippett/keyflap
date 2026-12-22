@@ -147,7 +147,7 @@ export function parseExport(text: string): ParsedExport {
   const unknownOtp = header.find((h, i) => i !== totpCol && OTP_LIKE.test(h));
   if (unknownOtp !== undefined) {
     throw new ImportError(
-      `the column "${unknownOtp}" looks like one-time codes, but import doesn't read it, so ` +
+      `the column "${printable(unknownOtp.slice(0, 64))}" looks like one-time codes, but import doesn't read it, so ` +
         'its logins would be stored without their TOTP. Add those logins with keyflap password add --totp',
     );
   }

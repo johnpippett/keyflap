@@ -1,5 +1,13 @@
 import { createPrivateKey, generateKeyPairSync, verify } from 'node:crypto';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -55,10 +63,12 @@ describe('approval prompt', () => {
     expect(renderPrompt(req({ credentialType: 'totp' }))).toContain('one-time code (sign-in)');
   });
 
-  it('neutralizes bidi marks as well as overrides and isolates', () => {
-    const out = renderPrompt(req({ intentText: 'a\u200eb\u200fc\u061cd\u202ee\u2067f' }));
-    expect(out).not.toMatch(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
-    expect(out).toContain('a�b�c�d�e�f');
+  it('neutralizes bidi marks, line separators, overrides, and isolates', () => {
+    const out = renderPrompt(
+      req({ intentText: 'a\u200eb\u200fc\u061cd\u202ee\u2067f\u2028g\u2029h' }),
+    );
+    expect(out).not.toMatch(/[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
+    expect(out).toContain('a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf\ufffdg\ufffdh');
   });
 });
 
@@ -225,6 +235,24 @@ describe('ApproverKey.loadOrCreate', () => {
     }
   });
 
+  it('refuses group/world-readable and symlinked approver key files', () => {
+    const dir = makeTmp();
+    try {
+      const loose = join(dir, 'loose.json');
+      ApproverKey.loadOrCreate(loose, 'loose');
+      chmodSync(loose, 0o644);
+      expect(() => ApproverKey.loadOrCreate(loose, 'loose')).toThrow(/accessible to other users/);
+
+      const target = join(dir, 'target.json');
+      ApproverKey.loadOrCreate(target, 'target');
+      const link = join(dir, 'link.json');
+      symlinkSync(target, link);
+      expect(() => ApproverKey.loadOrCreate(link, 'link')).toThrow(/not a regular file/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('auto-rotates a legacy Ed25519 approver-key.json to ML-DSA-65 with mode 0600 and same keyId', () => {
     const dir = makeTmp();
     try {
@@ -234,9 +262,9 @@ describe('ApproverKey.loadOrCreate', () => {
         'base64',
       );
       writeFileSync(path, JSON.stringify({ keyId: 'legacy-term', pkcs8: edPkcs8 }), {
-        mode: 0o644,
+        mode: 0o600,
       });
-      chmodSync(path, 0o644);
+      chmodSync(path, 0o600);
 
       const rotated = ApproverKey.loadOrCreate(path);
       expect(rotated.keyId).toBe('legacy-term');

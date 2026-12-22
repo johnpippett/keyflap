@@ -1,8 +1,9 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { printable } from '@aab/core';
 import {
   formatLogins,
   type ImportPlan,
+  MAX_EXPORT_BYTES,
   type ParsedExport,
   parseExport,
   planImport,
@@ -27,16 +28,16 @@ async function readExportFile(
   for (;;) {
     const raw = await ctx.prompt.ask('Export file (drag it into this window; blank to skip)');
     if (raw.trim() === '') return null;
-    const path = typedPath(raw, ctx.backend.user.home);
+    const path = resolve(ctx.sys.cwd, typedPath(raw, ctx.backend.user.home));
     try {
-      const text = ctx.sys.readUserFile(path, ctx.backend.fileOwner);
+      const text = ctx.sys.readUserFile(path, ctx.backend.fileOwner, MAX_EXPORT_BYTES);
       if (text === null) {
         ctx.out(`  ${printable(path)} does not exist.\n`);
         continue;
       }
       return { parsed: parseExport(text), path };
     } catch (err) {
-      ctx.out(`  ✗ ${(err as Error).message}\n`);
+      ctx.out(`  ✗ ${printable((err as Error).message)}\n`);
     }
   }
 }

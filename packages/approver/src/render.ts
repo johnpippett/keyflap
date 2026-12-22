@@ -4,7 +4,7 @@ import type { ApprovalRequest } from './types.ts';
 function clean(s: string): string {
   return s.replace(
     // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
-    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
     '\ufffd',
   );
 }

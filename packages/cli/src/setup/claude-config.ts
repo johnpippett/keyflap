@@ -294,7 +294,10 @@ export function inspectClaude(
         if (!isObj(g) || !Array.isArray(g.hooks)) continue;
         for (const h of g.hooks) {
           if (!isObj(h) || typeof h.command !== 'string' || !OUR_HOOK.test(h.command)) continue;
-          const m = /--agent\s+'?([0-9a-f-]{36})'?/.exec(h.command);
+          const m =
+            /--agent\s+'?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'?/i.exec(
+              h.command,
+            );
           if (m) hookAgents.push(m[1] as string);
           if (/\b(pnpm|npm|npx|yarn)\b/.test(h.command)) hookViaPnpm = true;
         }

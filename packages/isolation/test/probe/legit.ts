@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-const args = JSON.parse(process.argv[2] ?? '{}') as {
+const args = JSON.parse(readFileSync(0, 'utf8') || '{}') as {
   mcpUrl: string;
   token: string;
   agentId: string;

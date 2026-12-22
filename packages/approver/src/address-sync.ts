@@ -95,14 +95,23 @@ export class ApproverAddressSync {
     const delay = this.phone.busy() ? this.poll.fast : this.poll.idle;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.pollInOrder().finally(() => this.schedule());
+      void this.pollInOrder()
+        .catch(() => {})
+        .finally(() => this.schedule());
     }, delay);
     this.timer.unref();
   }
 
   private pollInOrder(): Promise<void> {
-    this.polls = this.polls.then(() => this.pollOnce());
-    return this.polls;
+    const next = this.polls.then(() => this.pollOnce());
+    this.polls = next.catch(() => {});
+    return next;
+  }
+
+  private safe(fn: () => void): void {
+    try {
+      fn();
+    } catch {}
   }
 
   private async pollOnce(): Promise<void> {
@@ -113,7 +122,7 @@ export class ApproverAddressSync {
       return;
     }
     if (this.stopped) return;
-    this.phone.setAddressState(state);
+    this.safe(() => this.phone.setAddressState(state));
     const prev = this.last;
     const prevPhase = this.lastPhase;
     const phase = addressPhase(state, this.now());
@@ -124,18 +133,28 @@ export class ApproverAddressSync {
     const origin = this.phone.origin;
     switch (state.kind) {
       case 'latched':
-        await this.phone.warnAddressChanged();
-        this.audit('approver.address_tripped', { origin, seen: state.seen });
-        this.phone.cancelAll(ADDRESS_REFUSAL.latched);
-        this.phone.signOutAll();
+        this.safe(() => this.phone.cancelAll(ADDRESS_REFUSAL.latched));
+        this.safe(() => this.phone.signOutAll());
+        this.safe(() => this.audit('approver.address_tripped', { origin, seen: state.seen }));
+        void Promise.resolve()
+          .then(() => this.phone.warnAddressChanged())
+          .catch(() => {});
         return;
       case 'paused':
-        if (changed) this.audit('approver.address_unreadable', { origin, detail: state.detail });
-        if (phase === 'paused') this.phone.cancelAll(ADDRESS_REFUSAL.paused);
+        if (changed) {
+          this.safe(() =>
+            this.audit('approver.address_unreadable', { origin, detail: state.detail }),
+          );
+        }
+        if (phase === 'paused') this.safe(() => this.phone.cancelAll(ADDRESS_REFUSAL.paused));
         return;
       case 'ok':
-        if (prev.kind === 'paused') this.audit('approver.address_readable', { origin });
-        if (prev.kind === 'latched') this.audit('approver.address_cleared', { origin });
+        if (prev.kind === 'paused') {
+          this.safe(() => this.audit('approver.address_readable', { origin }));
+        }
+        if (prev.kind === 'latched') {
+          this.safe(() => this.audit('approver.address_cleared', { origin }));
+        }
         return;
       case 'unwatched':
         return;

@@ -6,9 +6,8 @@ import {
   sign,
   type webcrypto,
 } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { approvalSigningBytes, type MlDsa65Approval } from '@aab/signer/approval';
+import { readPrivateFile, writePrivateFileAtomic } from './private-file.ts';
 import { buildStatement } from './statement.ts';
 import type { ApprovalRequest } from './types.ts';
 
@@ -44,16 +43,14 @@ export class ApproverKey {
     const pkcs8 = (key.privateKey.export({ format: 'der', type: 'pkcs8' }) as Buffer).toString(
       'base64',
     );
-    const tmp = join(dirname(path), `.approver-key-${randomBytes(6).toString('hex')}.tmp`);
-    writeFileSync(tmp, JSON.stringify({ keyId: key.keyId, pkcs8 }), { mode: 0o600 });
-    chmodSync(tmp, 0o600);
-    renameSync(tmp, path);
+    writePrivateFileAtomic(path, JSON.stringify({ keyId: key.keyId, pkcs8 }));
     return key;
   }
 
   static loadOrCreate(path: string, keyId = 'terminal'): ApproverKey {
-    if (existsSync(path)) {
-      const { keyId: id, pkcs8 } = JSON.parse(readFileSync(path, 'utf8')) as {
+    const raw = readPrivateFile(path, 'approver key', 64 * 1024);
+    if (raw !== null) {
+      const { keyId: id, pkcs8 } = JSON.parse(raw) as {
         keyId?: unknown;
         pkcs8?: unknown;
       };

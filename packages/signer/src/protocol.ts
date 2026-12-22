@@ -60,26 +60,58 @@ export function readFrames(
   onFrame: (frame: Frame) => void,
   onError: (err: Error) => void,
 ): void {
-  let buf = Buffer.alloc(0);
+  let chunks: Buffer[] = [];
+  let buffered = 0;
   let failed = false;
   const fail = (err: Error) => {
     failed = true;
-    buf = Buffer.alloc(0);
+    chunks = [];
+    buffered = 0;
     try {
       onError(err);
     } catch {
       socket.destroy();
     }
   };
+  const take = (n: number): Buffer => {
+    const out = Buffer.allocUnsafe(n);
+    let offset = 0;
+    while (offset < n) {
+      const head = chunks[0] as Buffer;
+      const copy = Math.min(head.length, n - offset);
+      head.copy(out, offset, 0, copy);
+      offset += copy;
+      if (copy === head.length) chunks.shift();
+      else chunks[0] = head.subarray(copy);
+    }
+    buffered -= n;
+    return out;
+  };
+  const peekUInt32BE = (): number => {
+    const head = chunks[0] as Buffer;
+    if (head.length >= 4) return head.readUInt32BE(0);
+    const hdr = Buffer.allocUnsafe(4);
+    let offset = 0;
+    for (const c of chunks) {
+      const copy = Math.min(c.length, 4 - offset);
+      c.copy(hdr, offset, 0, copy);
+      offset += copy;
+      if (offset === 4) break;
+    }
+    return hdr.readUInt32BE(0);
+  };
   socket.on('data', (chunk: Buffer) => {
     if (failed || socket.destroyed) return;
-    buf = Buffer.concat([buf, chunk]);
-    while (buf.length >= 4 && !failed && !socket.destroyed) {
-      const len = buf.readUInt32BE(0);
+    if (chunk.length > 0) {
+      chunks.push(chunk);
+      buffered += chunk.length;
+    }
+    while (buffered >= 4 && !failed && !socket.destroyed) {
+      const len = peekUInt32BE();
       if (len > MAX_FRAME_BYTES) return fail(new Error('frame too large'));
-      if (buf.length < 4 + len) break;
-      const raw = buf.subarray(4, 4 + len).toString('utf8');
-      buf = buf.subarray(4 + len);
+      if (buffered < 4 + len) break;
+      take(4);
+      const raw = take(len).toString('utf8');
       let frame: unknown;
       try {
         frame = JSON.parse(raw);

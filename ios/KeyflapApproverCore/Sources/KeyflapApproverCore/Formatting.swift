@@ -10,7 +10,7 @@ public enum Formatting {
         for u in s.unicodeScalars {
             let v = u.value
             let bad = (v <= 0x08) || (v >= 0x0b && v <= 0x1f) || (v >= 0x7f && v <= 0x9f) || v == 0x061c
-                || v == 0x200e || v == 0x200f || (v >= 0x202a && v <= 0x202e) || (v >= 0x2066 && v <= 0x2069)
+                || v == 0x200e || v == 0x200f || (v >= 0x2028 && v <= 0x202e) || (v >= 0x2066 && v <= 0x2069)
             out.append(bad ? "\u{FFFD}" : u)
         }
         return String(out)

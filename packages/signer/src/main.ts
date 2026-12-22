@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import type { TrustedApproverKeys } from './approval.ts';
 import { parseApproverAddress } from './approver-address.ts';
+import { fromB64url } from './b64url.ts';
 import { KeyStore } from './keystore.ts';
 import { acquireLock, type FileLock } from './lock.ts';
 import { servicePlatformProblem } from './platform.ts';
@@ -39,6 +40,9 @@ async function spawnedMain(): Promise<void> {
   });
   rl.close();
   const cfg = JSON.parse(line) as SignerConfig;
+  if (typeof cfg.channelKey !== 'string') throw new Error('missing channelKey');
+  const channelKey = fromB64url(cfg.channelKey);
+  if (channelKey.length < 32) throw new Error('channel key too short');
   lock = acquireLock(`${cfg.storePath}.lock`);
   const store = KeyStore.open(cfg.storePath, cfg.passphrase);
   const handler = new SignerHandler({
@@ -64,7 +68,7 @@ async function spawnedMain(): Promise<void> {
   await handler.startAddressWatch();
   const server = await startSignerServer({
     socketPath: cfg.socketPath,
-    channelKey: Buffer.from(cfg.channelKey, 'base64url'),
+    channelKey,
     handler,
     log,
   });

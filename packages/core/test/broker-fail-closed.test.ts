@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type ApprovalDecision, type Approver, ApproverKey, ScriptedApprover } from '@aab/approver';
 import { SignerDenied } from '@aab/signer/client';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -184,6 +185,12 @@ describe('the broker fails closed when it cannot tell', () => {
       signer.error = new Error('grant_used');
       await get();
       expect(denials()).toEqual(['internal_error']);
+    });
+
+    it('allowlists grant.dropped audit reasons from signer refusals and hides arbitrary error messages', () => {
+      const src = readFileSync(new URL('../src/broker.ts', import.meta.url), 'utf8');
+      expect(src).toContain('err instanceof SignerDenied && /^[a-z_]{1,64}$/.test(err.message)');
+      expect(src).not.toContain('err.message.slice(0, 64)');
     });
   });
 

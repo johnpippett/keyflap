@@ -205,6 +205,7 @@ export async function runSignerService(configPath: string, deps: SignerServiceDe
   const handler = new SignerHandler({
     store,
     trustedApproverKeys: {},
+    itemAdmin: false,
     highRiskDomains: cfg.highRiskDomains ?? [],
     sources: buildSources(
       withServiceSecrets(cfg.sources, (n) => readCredential(n, { optional: true }), log),
@@ -247,6 +248,8 @@ export async function runSignerService(configPath: string, deps: SignerServiceDe
     'approver.remove',
     'broker.pause',
     'broker.resume',
+    'item.store',
+    'item.delete',
   ]) {
     ops.register(op, (params) => {
       try {

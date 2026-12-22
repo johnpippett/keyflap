@@ -55,22 +55,17 @@ describe.skipIf(skipReason !== null || L.os !== 'linux')(
     }
 
     function probe(agent: { id: string; token: string }, action: 'enroll' | 'login') {
-      const r = host().as(
-        AGENT_USER,
-        [
-          NODE,
-          `${PROBE_DIR}/address.ts`,
-          JSON.stringify({
-            mcpUrl: env.mcpUrl,
-            token: agent.token,
-            agentId: agent.id,
-            rp: RP_URL,
-            user: USER,
-            action,
-          }),
-        ],
-        { timeoutMs: 180_000 },
-      );
+      const r = host().as(AGENT_USER, [NODE, `${PROBE_DIR}/address.ts`], {
+        input: JSON.stringify({
+          mcpUrl: env.mcpUrl,
+          token: agent.token,
+          agentId: agent.id,
+          rp: RP_URL,
+          user: USER,
+          action,
+        }),
+        timeoutMs: 180_000,
+      });
       expect(r.status, r.stderr).toBe(0);
       return JSON.parse(r.stdout) as {
         hook: { status: number };

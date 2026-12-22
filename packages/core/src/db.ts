@@ -387,6 +387,12 @@ export class SessionStateRepo {
       .run(agentId, origin);
   }
 
+  deleteClockIfUnchanged(agentId: string, origin: string, startedAt: number): void {
+    this.db
+      .prepare('DELETE FROM session_clocks WHERE agent_id = ? AND origin = ? AND started_at <= ?')
+      .run(agentId, origin, startedAt);
+  }
+
   deleteClocks(agentId: string): void {
     this.db.prepare('DELETE FROM session_clocks WHERE agent_id = ?').run(agentId);
   }

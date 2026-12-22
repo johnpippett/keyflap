@@ -6,7 +6,8 @@ import {
   chromium,
 } from 'playwright';
 import { DocumentOrigins, registerDocumentOrigins, trustedFrame } from './document-origin.ts';
-import { checkEgress, type EgressPolicy } from './egress.ts';
+import { checkEgressUrlSync, type EgressPolicy } from './egress.ts';
+import { startEgressProxy } from './egress-proxy.ts';
 import { installNativeWebAuthnBlock, type NativeWebAuthnBlock } from './native-webauthn-block.ts';
 import type { ShimWebAuthnRequest, ShimWebAuthnResult, WebAuthnHandler } from './types.ts';
 
@@ -44,23 +45,37 @@ const DENY: ShimWebAuthnResult = { ok: false, name: 'NotAllowedError' };
 export async function launchManagedBrowser(
   opts: ManagedBrowserOptions = {},
 ): Promise<ManagedBrowser> {
-  const browser = await chromium.launch({
-    headless: opts.headless ?? true,
-    ...(opts.channel ? { channel: opts.channel } : {}),
-    ...(opts.sandbox ? { chromiumSandbox: true } : {}),
-    args: opts.launchArgs ?? [],
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  });
+  const egressPolicy = opts.egress ?? {};
+  const egressProxy = await startEgressProxy(egressPolicy);
+  const args = [...(opts.launchArgs ?? [])];
+  if (!args.some((a) => a === '--disable-quic')) args.push('--disable-quic');
+  if (!args.some((a) => a.startsWith('--proxy-bypass-list='))) {
+    args.push('--proxy-bypass-list=<-loopback>');
+  }
+  let browser: Browser;
+  try {
+    browser = await chromium.launch({
+      headless: opts.headless ?? true,
+      ...(opts.channel ? { channel: opts.channel } : {}),
+      ...(opts.sandbox ? { chromiumSandbox: true } : {}),
+      proxy: {
+        server: egressProxy.url,
+        username: egressProxy.username,
+        password: egressProxy.password,
+      },
+      args,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
+  } catch (err) {
+    await egressProxy.close().catch(() => {});
+    throw err;
+  }
   let block: NativeWebAuthnBlock;
   const origins = new DocumentOrigins();
-  const egressPolicy = opts.egress ?? {};
   const allowRedirect = async (url: string): Promise<boolean> => {
-    const verdict = await checkEgress(url, egressPolicy, {
-      allowWebSocket: true,
-      failOnDnsError: true,
-    }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+    const verdict = checkEgressUrlSync(url, egressPolicy, { allowWebSocket: true });
     return verdict.ok;
   };
   try {
@@ -71,6 +86,7 @@ export async function launchManagedBrowser(
     registerDocumentOrigins(browser, origins);
   } catch (err) {
     await browser.close().catch(() => {});
+    await egressProxy.close().catch(() => {});
     throw err;
   }
   const contexts = new Set<BrowserContext>();
@@ -83,6 +99,7 @@ export async function launchManagedBrowser(
     if (closed) throw new Error('managed browser is closed');
     const context = await browser.newContext({
       acceptDownloads: false,
+      serviceWorkers: 'block',
       ...(contextOpts.storageState ? { storageState: contextOpts.storageState } : {}),
     });
     contexts.add(context);
@@ -94,10 +111,7 @@ export async function launchManagedBrowser(
           await route.continue().catch(() => {});
           return;
         }
-        const verdict = await checkEgress(url, egressPolicy, {
-          allowWebSocket: true,
-          failOnDnsError: true,
-        }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+        const verdict = checkEgressUrlSync(url, egressPolicy, { allowWebSocket: true });
         if (!verdict.ok) {
           await route.abort('accessdenied').catch(() => {});
           return;
@@ -105,10 +119,7 @@ export async function launchManagedBrowser(
         await route.continue().catch(() => {});
       });
       await context.routeWebSocket('**/*', async (ws) => {
-        const verdict = await checkEgress(ws.url(), egressPolicy, {
-          allowWebSocket: true,
-          failOnDnsError: true,
-        }).catch(() => ({ ok: false as const, reason: 'egress_error' }));
+        const verdict = checkEgressUrlSync(ws.url(), egressPolicy, { allowWebSocket: true });
         if (!verdict.ok) {
           await ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
           return;
@@ -153,6 +164,7 @@ export async function launchManagedBrowser(
       closed = true;
       for (const c of [...contexts]) await c.close().catch(() => {});
       await browser.close().catch(() => {});
+      await egressProxy.close().catch(() => {});
     },
   };
 }

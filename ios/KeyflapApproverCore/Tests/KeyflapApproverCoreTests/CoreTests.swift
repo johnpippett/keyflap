@@ -311,6 +311,7 @@ final class PairingAndFormattingTests: XCTestCase {
         XCTAssertEqual(Formatting.allowForText(ms: 30 * 60_000),
                        "approving also lets this agent sign in here again without asking, for 30 minutes")
         XCTAssertEqual(Formatting.clean("a\u{202E}b\u{1b}[31mc\nd\u{2066}"), "a\u{FFFD}b\u{FFFD}[31mc\nd\u{FFFD}")
+        XCTAssertEqual(Formatting.clean("a\u{2028}b\u{2029}c"), "a\u{FFFD}b\u{FFFD}c")
         XCTAssertEqual(Formatting.siteHost("https://GitHub.com"), "github.com")
         XCTAssertEqual(Formatting.siteHost("http://rp.localhost:3000"), "rp.localhost:3000")
         XCTAssertEqual(Formatting.countdown(ms: 65_000), "1:05")

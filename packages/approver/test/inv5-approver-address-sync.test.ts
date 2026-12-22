@@ -204,11 +204,12 @@ describe('invariant 5 (the approval address): the core side', () => {
       approved: false,
       reason: 'approver_address_changed',
     });
-    expect(warnings()).toEqual([{ ttl: '300', devicesLeft: true }]);
     expect(approver.handoffAvailable()).toBe(false);
     expect(audit).toEqual([
       { event: 'approver.address_tripped', fields: { origin, seen: LATCHED.seen } },
     ]);
+    await until(() => warnings().length === 1, 'warning push to the signed-out device');
+    expect(warnings()).toEqual([{ ttl: '300', devicesLeft: false }]);
 
     const signedOut = await http(port, '/api/state', { cookie });
     expect(signedOut).toEqual({
@@ -328,5 +329,39 @@ describe('invariant 5 (the approval address): the core side', () => {
     expect(sameAddressState(LATCHED, { ...LATCHED, seen: 'other' })).toBe(false);
     expect(sameAddressState(PAUSED, { ...PAUSED, detail: 'tailscale exited 1' })).toBe(false);
     expect(sameAddressState(PAUSED, OK)).toBe(false);
+  });
+
+  it('cancels, signs out, and audits immediately even when warnAddressChanged hangs or rejects, and recovers when audit throws', async () => {
+    const events: string[] = [];
+    let state: AddressState = OK;
+    let throwAudit = true;
+    const phone = {
+      origin: 'https://a.example',
+      busy: () => false,
+      setAddressState: () => {},
+      warnAddressChanged: () => new Promise<void>(() => {}),
+      cancelAll: () => events.push('cancel'),
+      signOutAll: () => events.push('signout'),
+    };
+    const s = new ApproverAddressSync({
+      signer: { approverAddress: async () => ({ state }) },
+      phone,
+      audit: (ev) => {
+        if (throwAudit) {
+          throwAudit = false;
+          throw new Error('audit_boom');
+        }
+        events.push(`audit:${ev}`);
+      },
+      pollMs: { idle: 10_000, fast: 10_000 },
+    });
+    await s.start();
+    state = LATCHED;
+    await s.refresh();
+    expect(events).toEqual(['cancel', 'signout']);
+    state = OK;
+    await s.refresh();
+    expect(events).toEqual(['cancel', 'signout', 'audit:approver.address_cleared']);
+    s.stop();
   });
 });

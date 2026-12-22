@@ -1,8 +1,18 @@
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
+import { printable } from '@aab/core';
 import type { Frame, Key, Painted } from './screen.ts';
 import { KeyDecoder } from './screen.ts';
 import type { Keys, Screen } from './ui.ts';
+
+const SGR_RE = new RegExp(`(${String.fromCharCode(0x1b)}\\[[0-9;]*m)`, 'g');
+
+function sanitizeTtyLine(line: string): string {
+  return line
+    .split(SGR_RE)
+    .map((part, i) => (i % 2 === 1 ? part : printable(part)))
+    .join('');
+}
 
 const CSI = '\u001b[';
 const ENTER_ALT = `${CSI}?1049h${CSI}?25l${CSI}H${CSI}2J`;
@@ -49,11 +59,12 @@ export function ttyScreen(stdout: TtyOut, stdin: TtyIn): Screen {
     },
     draw(p: Painted, _f: Frame) {
       let s = `${CSI}?25l`;
-      p.lines.forEach((line, i) => {
+      p.lines.forEach((rawLine, i) => {
+        const line = sanitizeTtyLine(rawLine);
         if (prev[i] !== line) s += `${CSI}${i + 1};1H${line}${CSI}0m${CSI}K`;
       });
       if (prev.length > p.lines.length) s += `${CSI}${p.lines.length + 1};1H${CSI}J`;
-      prev = p.lines;
+      prev = p.lines.map(sanitizeTtyLine);
       if (p.cursor) s += `${CSI}${p.cursor.row + 1};${p.cursor.col + 1}H${CSI}?25h`;
       stdout.write(s);
     },

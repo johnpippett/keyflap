@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -79,26 +79,38 @@ export function checkedPrompt(prompt: string): ParsedHookInput {
 }
 
 export function readHostToken(dataDir: string, path: string = join(dataDir, 'host-token')): string {
-  let st: ReturnType<typeof lstatSync>;
-  try {
-    st = lstatSync(path);
-  } catch (err) {
-    throw new HookFailure(
-      `cannot read host token (${(err as NodeJS.ErrnoException).code ?? 'error'}); is the daemon set up in ${dataDir}?`,
-    );
-  }
-  if (!st.isFile()) throw new HookFailure('host token is not a regular file');
-  if ((st.mode & 0o077) !== 0) throw new HookFailure('host token is accessible to other users');
-  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) {
-    throw new HookFailure('host token is owned by another user');
-  }
+  const flags =
+    constants.O_RDONLY |
+    constants.O_NOFOLLOW |
+    (constants.O_NONBLOCK ?? 0) |
+    (constants.O_NOCTTY ?? 0);
+  let fd = -1;
   let token: string;
   try {
-    token = readFileSync(path, 'utf8').trim();
+    try {
+      fd = openSync(path, flags);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ELOOP') throw new HookFailure('host token is not a regular file');
+      throw new HookFailure(
+        `cannot read host token (${code ?? 'error'}); is the daemon set up in ${dataDir}?`,
+      );
+    }
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new HookFailure('host token is not a regular file');
+    if ((st.mode & 0o077) !== 0) throw new HookFailure('host token is accessible to other users');
+    if (typeof process.getuid === 'function' && st.uid !== process.getuid()) {
+      throw new HookFailure('host token is owned by another user');
+    }
+    if (st.size > 256) throw new HookFailure('host token file is malformed');
+    token = readFileSync(fd, 'utf8').trim();
   } catch (err) {
+    if (err instanceof HookFailure) throw err;
     throw new HookFailure(
       `cannot read host token (${(err as NodeJS.ErrnoException).code ?? 'error'})`,
     );
+  } finally {
+    if (fd >= 0) closeSync(fd);
   }
   if (!HOST_TOKEN_RE.test(token)) throw new HookFailure('host token file is malformed');
   return token;

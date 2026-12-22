@@ -3,7 +3,8 @@ import { type IntentMode, isIntentMode } from './agents.ts';
 import { siteOfHost } from './browser-state.ts';
 import type { Daemon } from './daemon.ts';
 import { ALL_AGENTS_OPTIN, CredentialRepo } from './db.ts';
-import { addPasswordItem, parseTotpInput, removePasswordItem } from './passwords.ts';
+import { hasUnsafeText } from './display-text.ts';
+import { registrableDomain } from './origin.ts';
 import { normalizePattern } from './policy.ts';
 
 function siteParam(p: Record<string, unknown>): string {
@@ -184,19 +185,31 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
     }),
   );
 
-  ops.register('password.add', (p) =>
+  ops.register('password.register', (p) =>
     asAdmin(async () => {
-      const totpRaw = str(p, 'totp', { optional: true });
-      const added = await addPasswordItem(
-        { signer: daemon.signer.client, db: daemon.db },
-        {
-          site: str(p, 'site') as string,
-          username: str(p, 'username', { optional: true }),
-          password: str(p, 'password') as string,
-          ...(totpRaw !== null ? { totp: parseTotpInput(totpRaw) } : {}),
-        },
-      );
-      return added;
+      const itemId = str(p, 'itemId') as string;
+      if (!/^pw_[A-Za-z0-9_-]{16,64}$/.test(itemId)) throw new AdminError('bad itemId');
+      const domain = str(p, 'domain') as string;
+      if (registrableDomain(domain) !== domain) throw new AdminError('bad domain');
+      const username = str(p, 'username', { optional: true });
+      if (username !== null && (username.length > 256 || hasUnsafeText(username))) {
+        throw new AdminError('username must be at most 256 printable characters');
+      }
+      const hasTotp = p.hasTotp === true;
+      new CredentialRepo(daemon.db).insertPassword({
+        itemId,
+        domain,
+        username,
+        hasTotp,
+        now: Date.now(),
+      });
+      audit('credential.added', {
+        credentialId: itemId,
+        type: 'password',
+        domain,
+        totp: hasTotp,
+      });
+      return { id: itemId, domain };
     }),
   );
   ops.register('password.list', () => ({
@@ -204,11 +217,16 @@ export function registerCoreAdminOps(ops: AdminOps, daemon: Daemon, info: CoreAd
   }));
   ops.register('password.remove', (p) =>
     asAdmin(async () => {
-      const removed = await removePasswordItem(
-        { signer: daemon.signer.client, db: daemon.db },
-        str(p, 'id') as string,
-      );
-      return { removed };
+      const id = str(p, 'id') as string;
+      const repo = new CredentialRepo(daemon.db);
+      const row = repo.allPasswords().find((r) => r.id === id);
+      if (!row) return { removed: false };
+      if (row.source !== 'signer') {
+        throw new AdminError(`that item comes from ${row.source}; remove or edit it there`);
+      }
+      repo.deletePassword(id);
+      audit('credential.removed', { credentialId: id, type: 'password' });
+      return { removed: true, signerRef: row.signer_ref };
     }),
   );
 

@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import type { QrCode, TermStyle } from '@aab/approver';
+import { printable } from '@aab/core';
 import { type AgentHost, approverOrigin, listenAddress, UsageError } from '../args.ts';
 import type { DoctorReport } from '../doctor.ts';
 import { formatReport, MIN_NODE_TEXT, nodeIsSupported } from '../doctor.ts';
@@ -1062,7 +1063,7 @@ export async function protonPass(ctx: SetupContext): Promise<boolean> {
     return false;
   }
   ctx.out(
-    `  Vaults: ${v.length === 0 ? '(none)' : v.join(', ')}. A vault of its own for your agents is safest.\n`,
+    `  Vaults: ${v.length === 0 ? '(none)' : v.map((s) => printable(s)).join(', ')}. A vault of its own for your agents is safest.\n`,
   );
   let vault: string | null = null;
   for (;;) {
@@ -1145,7 +1146,7 @@ export async function onePassword(ctx: SetupContext): Promise<boolean> {
     return false;
   }
   ctx.out(
-    `  Vaults: ${v.length === 0 ? '(none)' : v.join(', ')}. A vault of its own for your agents is safest.\n`,
+    `  Vaults: ${v.length === 0 ? '(none)' : v.map((s) => printable(s)).join(', ')}. A vault of its own for your agents is safest.\n`,
   );
   let vault: string | null = null;
   for (;;) {
@@ -1207,7 +1208,7 @@ export async function credentialsStep(ctx: SetupContext): Promise<StepResult> {
   } catch {}
   const pp = ctx.state.passwordSource;
   const source = pp
-    ? `${pp.kind === '1password' ? '1Password' : 'Proton Pass'}${pp.vault ? ` (vault ${pp.vault})` : ''}`
+    ? `${pp.kind === '1password' ? '1Password' : 'Proton Pass'}${pp.vault ? ` (vault ${printable(pp.vault)})` : ''}`
     : null;
   ctx.ui.brief(
     [

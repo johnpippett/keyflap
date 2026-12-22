@@ -157,6 +157,35 @@ class PluginTests(unittest.TestCase):
                 self.assertEqual(self.registered(cfg), [])
             self.assertIn("no Keyflap intents are recorded", "\n".join(logs.output))
 
+    def test_prefilter_skips_non_owner_group_and_bot_messages_without_spawning(self):
+        log = os.path.join(self.tmp, "spawned.txt")
+        rec = os.path.join(self.tmp, "rec.py")
+        with open(rec, "w") as f:
+            f.write(f"open({log!r}, 'a').write('x\\n')\n")
+        p = self.plugin_with(self.cfg)
+        cb = p.make_callback([sys.executable, rec], owners=["telegram:1"])
+        asyncio.run(cb(**{**payload(), "source": {**payload()["source"], "user_id": "999"}}))
+        asyncio.run(cb(**{**payload(), "source": {**payload()["source"], "chat_type": "group"}}))
+        asyncio.run(cb(**{**payload(), "source": {**payload()["source"], "is_bot": True}}))
+        asyncio.run(cb(**{**payload(), "message_id": ""}))
+        self.assertFalse(os.path.exists(log))
+        asyncio.run(cb(**payload()))
+        self.assertTrue(os.path.exists(log))
+
+    def test_concurrency_cap_bounds_simultaneous_spawns(self):
+        hang = os.path.join(self.tmp, "slow.py")
+        cnt = os.path.join(self.tmp, "cnt.txt")
+        with open(hang, "w") as f:
+            f.write(f"import time\nopen({cnt!r}, 'a').write('1\\n')\ntime.sleep(0.3)\n")
+        p = self.plugin_with(self.cfg)
+        cb = p.make_callback([sys.executable, hang], timeout=5, max_concurrency=1)
+
+        async def main():
+            await asyncio.gather(cb(**payload()), cb(**payload()), cb(**payload()))
+        asyncio.run(main())
+        with open(cnt) as f:
+            self.assertEqual(len(f.readlines()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

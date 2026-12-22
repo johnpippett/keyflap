@@ -345,6 +345,7 @@ describe('invariant 5 (the approval address): a short Tailscale pause keeps pend
       approved: false,
       reason: 'approver_address_changed',
     });
+    await until(() => warnings().length === 1, 'warning push');
     expect(warnings()).toHaveLength(1);
     expect(approver.handoffAvailable()).toBe(false);
   });

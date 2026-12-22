@@ -82,6 +82,7 @@ function attempt(
     op_vault?: string;
     op_token_file?: string;
     pp_bin?: string;
+    notRootOnlyStub?: boolean;
   } = {},
 ): Attempt {
   const dir = mkdtempSync(join(tmpdir(), 'kf-keep-'));
@@ -90,6 +91,8 @@ function attempt(
   const code = [
     'set -euo pipefail',
     'die() { echo "install: $*" >&2; exit 1; }',
+    ...(o.notRootOnlyStub === false ? [] : ['not_root_only() { :; }']),
+    'quarantined() { return 1; }',
     ...['read_kept_source', 'keep_password_source', 'check_password_source_flags'].map((n) =>
       shellFunction(scripts[os], n),
     ),
@@ -257,6 +260,23 @@ describe.each(['linux', 'macos'] as const)(
         /if \[\[ \$password_source == 1password \]\]; then\n\s+if \[\[ -n \$op_token_file \]\]/,
       );
     });
+
+    it('refuses to run an existing Node or read a config that is not root-only', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-keep-noro-'));
+      const file = join(dir, 'signer.json');
+      writeFileSync(file, signerJson(os, '1password'));
+      const code = [
+        'set -euo pipefail',
+        'die() { echo "install: $*" >&2; exit 1; }',
+        'not_root_only() { echo "$1 (owned by uid 1000)"; }',
+        'quarantined() { return 1; }',
+        shellFunction(scripts[os], 'read_kept_source'),
+        `read_kept_source '${process.execPath}' '${file}'`,
+      ].join('\n');
+      const r = spawnSync('bash', ['-c', code], { encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('is not root-only');
+    });
   },
 );
 
@@ -304,3 +324,67 @@ describe('install-config keeps a pin, and says when the tool changed since', () 
     ).toThrow(/not root-owned/);
   });
 });
+
+describe.each(['linux', 'macos'] as const)(
+  '%s install.sh not_root_only inspects symlinks',
+  (os) => {
+    function runNotRootOnly(
+      dir: string,
+      opts: { outsideTarget?: string; linkUid?: number; findBad?: string } = {},
+    ): string {
+      const code = [
+        'set -euo pipefail',
+        `chain_problem() { if [[ $1 == '${opts.outsideTarget ?? '__never__'}' ]]; then echo "$1 (owned by uid 1000)"; fi; }`,
+        `find() {`,
+        `  local args="$*"`,
+        `  if [[ $args == *'! -type l'* ]]; then ${opts.findBad ? `echo '${opts.findBad}';` : ''} return 0; fi`,
+        `  if [[ $args == *'-type l'* ]]; then command find "$@"; return 0; fi`,
+        `  command find "$@"`,
+        `}`,
+        `stat() { echo '${opts.linkUid ?? 0}'; }`,
+        shellFunction(scripts[os], 'not_root_only'),
+        `not_root_only '${dir}'`,
+      ].join('\n');
+      const r = spawnSync('bash', ['-c', code], { encoding: 'utf8' });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    }
+
+    it('allows relative symlinks staying inside the directory', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-noro-ok-'));
+      writeFileSync(join(dir, 'target'), 'ok');
+      spawnSync('ln', ['-s', 'target', join(dir, 'link')]);
+      expect(runNotRootOnly(dir)).toBe('');
+    });
+
+    it('rejects a symlink whose target outside the directory is not root-only', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-noro-esc-'));
+      const out = mkdtempSync(join(tmpdir(), 'kf-noro-out-'));
+      const outside = join(out, 'evil');
+      writeFileSync(outside, 'evil');
+      spawnSync('ln', ['-s', outside, join(dir, 'node')]);
+      const res = runNotRootOnly(dir, { outsideTarget: outside });
+      expect(res).toContain('owned by uid 1000');
+    });
+
+    it('rejects a dangling symlink', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-noro-dang-'));
+      spawnSync('ln', ['-s', join(dir, 'missing'), join(dir, 'dangling')]);
+      expect(runNotRootOnly(dir)).toContain('dangling or cyclic symlink');
+    });
+
+    it('rejects a non-root-owned symlink', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-noro-uid-'));
+      writeFileSync(join(dir, 'target'), 'ok');
+      spawnSync('ln', ['-s', 'target', join(dir, 'link')]);
+      expect(runNotRootOnly(dir, { linkUid: 1000 })).toContain('symlink owned by uid 1000');
+    });
+
+    it('rejects a directory symlink pointing outside the directory', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'kf-noro-dir-'));
+      const out = mkdtempSync(join(tmpdir(), 'kf-noro-outd-'));
+      spawnSync('ln', ['-s', out, join(dir, 'sub')]);
+      expect(runNotRootOnly(dir)).toContain('directory symlink pointing outside');
+    });
+  },
+);

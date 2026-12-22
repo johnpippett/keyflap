@@ -21,15 +21,16 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'io.github.johnpippett.keyflap' }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - name: Check configuration
         id: gate
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$TEAM_ID" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
@@ -39,14 +40,27 @@ jobs:
           fi
 
       - if: steps.gate.outputs.ok == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - if: steps.gate.outputs.ok == 'true'
-        name: Xcode, XcodeGen, API key
+        name: Xcode and XcodeGen
+        working-directory: ios/xcode
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)"
           xcodebuild -version
           brew install xcodegen
+          # TestFlight / App Store builds receive production pushes.
+          plutil -replace aps-environment -string production ../KeyflapApprover.entitlements
+          xcodegen generate
+
+      - if: steps.gate.outputs.ok == 'true'
+        name: Write App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
           mkdir -p "$RUNNER_TEMP/asc"
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
           chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
@@ -54,10 +68,11 @@ jobs:
       - if: steps.gate.outputs.ok == 'true'
         name: Archive (Release, production APNs)
         working-directory: ios/xcode
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # TestFlight / App Store builds receive production pushes.
-          plutil -replace aps-environment -string production ../KeyflapApprover.entitlements
-          xcodegen generate
           xcodebuild archive -quiet \
             -project KeyflapApprover.xcodeproj \
             -scheme KeyflapApproverApp \
@@ -75,6 +90,10 @@ jobs:
       - if: steps.gate.outputs.ok == 'true'
         name: Upload to TestFlight
         working-directory: ios/xcode
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           cat > build/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

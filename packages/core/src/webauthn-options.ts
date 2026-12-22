@@ -12,7 +12,15 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function bytes(v: unknown, field: string, min: number, max: number): Uint8Array {
-  if (!isObj(v) || typeof v.$b !== 'string' || !/^[A-Za-z0-9_-]*$/.test(v.$b)) {
+  if (!isObj(v) || typeof v.$b !== 'string') {
+    throw new Deny(`bad_${field}`, 'NotAllowedError');
+  }
+  const minChars = Math.ceil((min * 4) / 3);
+  const maxChars = Math.ceil((max * 4) / 3);
+  if (v.$b.length < minChars || v.$b.length > maxChars || v.$b.length % 4 === 1) {
+    throw new Deny(`bad_${field}`, 'NotAllowedError');
+  }
+  if (!/^[A-Za-z0-9_-]*$/.test(v.$b)) {
     throw new Deny(`bad_${field}`, 'NotAllowedError');
   }
   const b = new Uint8Array(Buffer.from(v.$b, 'base64url'));
@@ -65,6 +73,9 @@ export function parseCreateOptions(raw: unknown): CreateOptions {
   const rp = isObj(raw.rp) ? raw.rp : {};
   const user = isObj(raw.user) ? raw.user : null;
   if (!user) throw new Deny('bad_user');
+  if (Array.isArray(raw.pubKeyCredParams) && raw.pubKeyCredParams.length > 64) {
+    throw new Deny('bad_pubKeyCredParams');
+  }
   const params = Array.isArray(raw.pubKeyCredParams) ? raw.pubKeyCredParams : [];
   const es256 =
     params.length === 0 ||

@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import { hasUnsafeText } from '@aab/core';
 import { OP_TOKEN_CREDENTIAL, parseServiceConfig } from '@aab/signer/service';
 import { OP_TOOL, PASS_CLI_TOOL, type ToolSpec, toolCandidates, toolDir } from '@aab/sources';
 import type { System } from '../setup/system.ts';
@@ -386,6 +387,9 @@ export async function applyConnect(h: SourceHost, plan: Plan, out: Out): Promise
   const def = SOURCES[plan.kind];
   if (plan.vault !== null && (plan.vault.length === 0 || plan.vault.length > 200)) {
     throw new PasswordSourceError('A vault name is 1 to 200 characters');
+  }
+  if (plan.vault !== null && hasUnsafeText(plan.vault)) {
+    throw new PasswordSourceError('A vault name must contain only printable characters');
   }
   if (def.kind === '1password' && (plan.token ?? '') === '') {
     throw new PasswordSourceError('1Password needs its service account token');

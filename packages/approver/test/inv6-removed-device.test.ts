@@ -22,6 +22,7 @@ describe('invariant 6: a removed phone loses access without a core restart', () 
           },
         ],
       }),
+      { mode: 0o600 },
     );
     const ORIGIN = 'http://approver.localhost';
     const key = (id: string) => ({

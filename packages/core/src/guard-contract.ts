@@ -136,12 +136,8 @@ export function sanitizeGuardText(text: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-function normalizeSpace(text: string): string {
-  return text.trim().split(/\s+/).filter(Boolean).join(' ');
-}
-
 export function formatHeadAInput(pageText: string): string {
-  const cleaned = normalizeSpace(pageText);
+  const cleaned = stripControlAndZeroWidth(pageText).trim().split(/\s+/).filter(Boolean).join(' ');
   return `[HEAD_A] ${cleaned}`;
 }
 
@@ -166,7 +162,7 @@ export function prepareHeadBParts(
     .map((s) => sanitizeGuardText(s).slice(0, maxFieldChars).trim())
     .filter(Boolean);
   return {
-    intent: normalizeSpace(input.intent),
+    intent: sanitizeGuardText(input.intent),
     origin: sanitizeGuardText(input.origin) || 'none',
     steps,
     verb: clamp(input.verb, 'none'),

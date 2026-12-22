@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-const args = JSON.parse(process.argv[2] ?? '{}') as { mcpUrl: string; token: string; rp: string };
+const args = JSON.parse(readFileSync(0, 'utf8') || '{}') as {
+  mcpUrl: string;
+  token: string;
+  rp: string;
+};
 const client = new Client({ name: 'isolation-probe', version: '1.0.0' });
 await client.connect(
   new StreamableHTTPClientTransport(new URL(args.mcpUrl), {

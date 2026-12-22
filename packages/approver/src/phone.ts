@@ -370,12 +370,18 @@ export class PhoneApprover implements Approver, HandoffSurface {
     this.clearPairing();
   }
 
+  private lastSignedOutPush: {
+    id: string;
+    push: NonNullable<ReturnType<DeviceStore['list']>[number]['push']>;
+  }[] = [];
+
   async warnAddressChanged(): Promise<void> {
     const subject = this.opts.pushSubject ?? this.origin;
     const payload = Buffer.from(JSON.stringify({ t: 'address', on: this.platformWord }));
+    const live = this.devices.list().flatMap((d) => (d.push ? [{ id: d.id, push: d.push }] : []));
+    const targets = live.length > 0 ? live : this.lastSignedOutPush.splice(0);
     await Promise.all(
-      this.devices.list().map(async (d) => {
-        if (!d.push) return;
+      targets.map(async (d) => {
         const r = await sendPush(d.push, this.vapid, { subject, payload, ttlSeconds: 300 }).catch(
           () => 'failed',
         );
@@ -386,7 +392,11 @@ export class PhoneApprover implements Approver, HandoffSurface {
 
   signOutAll(): void {
     const port = this.handoffs;
-    const dropped = new Set(this.devices.list().map((d) => d.id));
+    const devices = this.devices.list();
+    if (devices.length > 0) {
+      this.lastSignedOutPush = devices.flatMap((d) => (d.push ? [{ id: d.id, push: d.push }] : []));
+    }
+    const dropped = new Set(devices.map((d) => d.id));
     this.devices.retainCredentials(new Set());
     for (const v of port?.list() ?? []) {
       const c = port?.controller(v.id);
