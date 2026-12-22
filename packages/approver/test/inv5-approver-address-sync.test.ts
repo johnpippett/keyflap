@@ -1,7 +1,6 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WebAuthnApproverKey } from '@aab/signer/approval';
@@ -13,6 +12,7 @@ import type { ApprovalRequest } from '../src/index.ts';
 import { PairingRefused, PhoneApprover } from '../src/phone.ts';
 
 const HOST = 'approver.localhost';
+const ORIGIN = `http://${HOST}`;
 const COOKIE = '__Host-aab_device';
 
 function req(id: string): ApprovalRequest {
@@ -35,15 +35,6 @@ function req(id: string): ApprovalRequest {
       clientDataHash: 'bB',
     },
   };
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = createTcpServer().listen(0, '127.0.0.1', () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
-    });
-  });
 }
 
 function http(
@@ -79,7 +70,7 @@ function post(port: number, path: string, body: unknown): Promise<number> {
         method: 'POST',
         headers: {
           host: `${HOST}:${port}`,
-          origin: `http://${HOST}:${port}`,
+          origin: ORIGIN,
           'content-type': 'application/json',
         },
       },
@@ -109,7 +100,6 @@ describe('invariant 5 (the approval address): the core side', () => {
   let approver: PhoneApprover;
   let sync: ApproverAddressSync;
   let port: number;
-  let origin: string;
   let cookie: string;
   let signerState: AddressState;
   let polls: { pending: boolean }[];
@@ -122,14 +112,12 @@ describe('invariant 5 (the approval address): the core side', () => {
   beforeEach(async () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'keyflap-addr-')), 'approver');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    port = await freePort();
-    origin = `http://${HOST}:${port}`;
     const key: WebAuthnApproverKey = {
       credentialId: randomBytes(32).toString('base64url'),
       x: randomBytes(32).toString('base64url'),
       y: randomBytes(32).toString('base64url'),
       rpId: HOST,
-      origin,
+      origin: ORIGIN,
       signCount: 0,
       createdAt: 0,
     };
@@ -158,8 +146,8 @@ describe('invariant 5 (the approval address): the core side', () => {
     listCalls = 0;
     approver = await PhoneApprover.start({
       dir,
-      origin,
-      listen: { host: '127.0.0.1', port },
+      origin: ORIGIN,
+      listen: { host: '127.0.0.1', port: 0 },
       auditBefore: () => {},
       allowInsecurePushEndpoints: true,
       platformWord: 'Mac',
@@ -172,6 +160,7 @@ describe('invariant 5 (the approval address): the core side', () => {
       },
       timeoutMs: 5_000,
     });
+    port = Number(new URL(approver.listenUrl).port);
     signerState = OK;
     polls = [];
     audit = [];
@@ -206,7 +195,7 @@ describe('invariant 5 (the approval address): the core side', () => {
     });
     expect(approver.handoffAvailable()).toBe(false);
     expect(audit).toEqual([
-      { event: 'approver.address_tripped', fields: { origin, seen: LATCHED.seen } },
+      { event: 'approver.address_tripped', fields: { origin: ORIGIN, seen: LATCHED.seen } },
     ]);
     await until(() => warnings().length === 1, 'warning push to the signed-out device');
     expect(warnings()).toEqual([{ ttl: '300', devicesLeft: false }]);
@@ -249,7 +238,7 @@ describe('invariant 5 (the approval address): the core side', () => {
       reason: 'approver_address_unverified',
     });
     expect(audit).toEqual([
-      { event: 'approver.address_unreadable', fields: { origin, detail: PAUSED.detail } },
+      { event: 'approver.address_unreadable', fields: { origin: ORIGIN, detail: PAUSED.detail } },
     ]);
     expect(warnings()).toEqual([]);
     const state = await http(port, '/api/state', { cookie });
@@ -263,7 +252,7 @@ describe('invariant 5 (the approval address): the core side', () => {
 
     signerState = { kind: 'ok', checkedAt: 9 };
     await until(() => audit.length === 2, 'the readable audit event');
-    expect(audit[1]).toEqual({ event: 'approver.address_readable', fields: { origin } });
+    expect(audit[1]).toEqual({ event: 'approver.address_readable', fields: { origin: ORIGIN } });
     expect((await http(port, '/api/state', { cookie })).json.address).toBeUndefined();
     const again = approver.request(req('r3'));
     await until(() => approver.busy(), 'approvals to be asked again');
@@ -278,7 +267,7 @@ describe('invariant 5 (the approval address): the core side', () => {
     expect(audit.map((a) => a.event)).toEqual(['approver.address_tripped']);
     signerState = { kind: 'ok', checkedAt: 5 };
     await until(() => audit.length === 2, 'the cleared audit event');
-    expect(audit[1]).toEqual({ event: 'approver.address_cleared', fields: { origin } });
+    expect(audit[1]).toEqual({ event: 'approver.address_cleared', fields: { origin: ORIGIN } });
     signerState = { kind: 'ok', checkedAt: 6 };
     await until(() => polls.length > 6, 'more polls');
     expect(audit).toHaveLength(2);
