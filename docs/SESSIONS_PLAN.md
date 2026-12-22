@@ -379,7 +379,7 @@ Not automatic in v1: `auth_login` returns `challenge` and the agent decides (dec
   bound page. It runs `Page.captureScreenshot` on Playwright's own main-frame session, so nothing
   attaches or detaches and the WebAuthn environment is untouched. It works headless and on Xvfb.
 - **Rejected:** `newCDPSession` plus `Page.startScreencast` (its detach resets the tab's virtual
-  WebAuthn environment, CLAUDE.md); Playwright's screencast (internal only, used for video and
+  WebAuthn environment, AGENTS.md); Playwright's screencast (internal only, used for video and
   tracing).
 - **Delivery.**
   - Frames are captured only while a device holds the live view, at most 4 per second, and cached
@@ -587,7 +587,7 @@ approvals through during a handoff; put the page title into `HandoffView`; captu
   `service-mode.md` (where state lives, `sudo aab sessions`, sessions surviving restarts,
   `browser.persist`); `claude-code.md` (agent guidance: `challenge` → `browser_handoff`, re-call
   on `pending`, tool timeouts); `ios-app.md` (the handoff screen, P4).
-- **CLAUDE.md:** the layout lines (`browser-state.ts`, `challenge.ts`, `handoff.ts`),
+- **AGENTS.md:** the layout lines (`browser-state.ts`, `challenge.ts`, `handoff.ts`),
   `aab sessions` in Commands, and the tool count.
 
 ## Not in this plan

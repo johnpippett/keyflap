@@ -32,6 +32,6 @@ Preconditions:
 ## Gotchas
 
 - `keyflap password add` and `keyflap password remove` need the daemon stopped (the signer's lock). Add items before `launch.sh` starts the daemon, or stop the run first. The launch script seeds the item for you.
-- The password and TOTP seed in the seed are the test RP's public fixture credentials from CLAUDE.md, not real secrets. A different site needs real credentials: list that as a prerequisite and ask the user.
+- The password and TOTP seed in the seed are the test RP's public fixture credentials (`packages/test-rp`), not real secrets. A different site needs real credentials: list that as a prerequisite and ask the user.
 - After `passkey` ran in the same launch, `auth_status` also lists the passkey. The script accepts exactly the two lists above and fails on anything else.
 - The TOTP code depends on the clock. A step across a 30-second boundary can fail once. Retry the feature.

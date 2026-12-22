@@ -7,7 +7,7 @@ description: Prove a change to Keyflap (the `keyflap` broker) works by driving t
 
 Drive the real broker end to end, in a sandbox, and keep the evidence.
 
-All commands run from the repo root. Set `V=.claude/skills/verify-aab/scripts` first.
+All commands run from the repo root. Set `V=.agents/skills/verify-aab/scripts` first.
 
 ## Read this first: the user's live broker
 
@@ -95,7 +95,7 @@ Proof standards:
 - Exercise the real path: MCP tools, intent socket, the `keyflap` CLI. Never call internals or test-only endpoints.
 - Capture the action and the result, not just the final page. Check side effects too: audit events, the hash chain, the RP's page state.
 - The approval prompt is the user's view. Assert it shows the verbatim words, the verified origin, the agent name and the credential type.
-- No screenshots of the managed browser (the `handoff` feature saves viewport screenshots of the simulated *phone's* page, a separate browser). Attaching a CDP session to a managed page resets its WebAuthn environment (see CLAUDE.md), and the agent surface has no screenshot tool. The accessibility snapshot is the page evidence. If you ever add a screenshot of a separate Playwright page, use a viewport screenshot, not full-page (full-page hung about one run in four), and wait a moment after animations.
+- No screenshots of the managed browser (the `handoff` feature saves viewport screenshots of the simulated *phone's* page, a separate browser). Attaching a CDP session to a managed page resets its WebAuthn environment (see AGENTS.md), and the agent surface has no screenshot tool. The accessibility snapshot is the page evidence. If you ever add a screenshot of a separate Playwright page, use a viewport screenshot, not full-page (full-page hung about one run in four), and wait a moment after animations.
 - Terminal-approver approvals carry `userVerified=false`. They cannot prove phone or high-risk behavior.
 
 ## Cleanup
@@ -147,7 +147,7 @@ Do not drive these without the user's say-so. They cost money, act on the real d
 
 ## Not covered by this skill
 
-- The repo's own suites (`pnpm test:unit`, `pnpm test:e2e`, `pnpm test:isolation`). Run them as CLAUDE.md says before pushing. This skill did not check whether they stay out of your real home or the repo tree (a test runner may write a cache).
+- The repo's own suites (`pnpm test:unit`, `pnpm test:e2e`, `pnpm test:isolation`). Run them as AGENTS.md says before pushing. This skill did not check whether they stay out of your real home or the repo tree (a test runner may write a cache).
 - The security invariants. The skill checks some behavior (prompt content, fail-closed denial, no secret in logs and audit), but the invariant tests are in `packages/*/test/inv*`.
 - allow-for grants, ask-strong, session TTL, high-risk sites, the denylist beyond `--deny`.
 - macOS. Node lines other than the one the launcher found (it requires >= 26.15.0).

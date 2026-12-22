@@ -164,7 +164,7 @@ read its files and change its code) and name the real install. It is never the d
   `docs/integrations/simple-mac-install.md`): `install-keyflap.sh --simple`, `install-simple.sh`,
   the LaunchAgent `com.keyflap.simple`, the key file, the label in status, doctor and setup.
 - **M7 Docs**: service-mode.md for both platforms, README, GETTING_STARTED, ISOLATION_PLAN S5,
-  CLAUDE.md layout; fix `cli/test/pty.ts`'s hard-coded `/usr/bin/python3`. **Done**: those docs,
+  AGENTS.md layout; fix `cli/test/pty.ts`'s hard-coded `/usr/bin/python3`. **Done**: those docs,
   plus INSTALL_FOR_AGENTS (the simple install only on request), the CLI's fixes on a Mac
   (`sudo keyflap …`, as on Linux) and the simple daemon's stop
   line. `pty.ts` was already fixed (IMPLEMENTATION_NOTES "Run on a real Mac"). Still open from
