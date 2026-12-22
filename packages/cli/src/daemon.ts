@@ -201,6 +201,7 @@ export async function runDaemon(opts: DaemonCliOptions): Promise<Daemon> {
     ...(opts.defaultDeny ? { defaultPolicy: 'deny' as const } : {}),
     mcpPort: opts.mcpPort,
     headless: !opts.headed,
+    browserSandbox: process.platform === 'darwin',
     egress: {
       allowLocalhost: true,
       ...(phone ? { blockedPorts: [phone.listen.port], blockedOrigins: [phone.origin] } : {}),

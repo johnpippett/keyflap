@@ -7,6 +7,7 @@ import {
 } from '../agent.ts';
 import { devAgentTokenPath, isAgentIdShape, serviceAgentTokenPath } from '../mcp-headers.ts';
 import { addressRefusalText, clearApproverAddress } from '../service/address.ts';
+import { serviceAddPassword } from '../service/cli.ts';
 import { requireServiceManager } from '../service/manager.ts';
 import type { ServicePaths } from '../service/paths.ts';
 import type { FileOwner, System } from './system.ts';
@@ -316,7 +317,7 @@ export async function serviceBackend(o: ServiceBackendOptions): Promise<Backend>
       return passwords.map(storedLogin);
     },
     addPassword: (item) =>
-      admin<{ id: string; domain: string }>(paths.adminSocket, 'password.add', {
+      serviceAddPassword(admin, paths, {
         site: item.site,
         username: item.username,
         password: item.password,

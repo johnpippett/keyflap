@@ -69,6 +69,25 @@ case $url in
       prev=$a
     done
     [ -n "$out" ] || exit 2
+    silent=0
+    for a in "$@"; do
+      case $a in -s|--silent|-fsSL) silent=1 ;; esac
+    done
+    delay="\${FAKE_DELAY:-0}"
+    if [ "$silent" = 0 ]; then
+      printf '  0  162.5M    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\\r' >&2
+    fi
+    if [ -n "\${FAKE_CFT_FAIL:-}" ]; then
+      echo "curl: (22) The requested URL returned error: 404" >&2
+      exit 22
+    fi
+    for p in 10 20 30 40 50 60 70 80 90 100; do
+      [ "$delay" = 0 ] || sleep "$delay"
+      if [ "$silent" = 0 ]; then
+        got=$((1625 * p / 100))
+        printf '%3d  162.5M  %3d %d.%dM    0     0      0      0 --:--:-- --:--:-- --:--:--     0\\r' "$p" "$p" "$((got / 10))" "$((got % 10))" >&2
+      fi
+    done
     printf '%s' '${CFT_FAKE_ZIP}' >"$out" ;;
   *) exec /realbin/curl "$@" ;;
 esac`,
@@ -290,9 +309,13 @@ export async function serveRelease(mac: FakeMac): Promise<Served> {
   const made = spawnSync('bash', [join(INSTALL, 'bootstrap', 'make-bootstrap.sh'), dist, VERSION]);
   if (made.status !== 0) throw new Error(made.stderr.toString());
   cpSync(join(dist, 'install-keyflap.sh'), join(mac.root, 'tmp', 'install-keyflap.sh'));
+  const allowed = new Map<string, string>([
+    [`/v${VERSION}/${name}.tar.xz`, join(dist, `${name}.tar.xz`)],
+    [`/v${VERSION}/SHA256SUMS`, join(dist, 'SHA256SUMS')],
+  ]);
   const server = createServer((req, res) => {
-    const file = join(dist, (req.url ?? '').replace(`/v${VERSION}/`, ''));
-    if (!req.url?.startsWith(`/v${VERSION}/`) || !existsSync(file)) {
+    const file = allowed.get(req.url ?? '');
+    if (!file || !existsSync(file)) {
       res.writeHead(404).end();
       return;
     }

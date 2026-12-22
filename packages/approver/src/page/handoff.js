@@ -16,7 +16,7 @@ const b64u = {
 
 const UNSAFE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
 const clean = (s) => String(s).replace(UNSAFE, '�');
 
 async function api(path, body) {

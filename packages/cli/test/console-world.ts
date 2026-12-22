@@ -136,7 +136,7 @@ export async function consoleWorld(o: {
   const signer = {
     ping: async () => {},
     storeItem: async () => {
-      const itemId = randomUUID();
+      const itemId = `pw_${randomUUID().replaceAll('-', '')}`;
       items.add(itemId);
       return { itemId };
     },
@@ -207,6 +207,8 @@ export async function consoleWorld(o: {
     return { url: `${origin}/pair#PREVIEW-not-a-real-pairing-code`, origin, validMinutes: 10 };
   });
   const signerOps = new AdminOps()
+    .register('item.store', () => signer.storeItem())
+    .register('item.delete', (p) => signer.deleteItem(String(p.itemId ?? '')))
     .register('status', () => {
       if (pairing && sys.now() > NOW + 2_000) {
         pairing = false;

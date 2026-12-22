@@ -3,6 +3,53 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Security audit hardening pass (2026-12-22)
+
+- **Installers (`packages/install/{linux,macos}/`).** `not_root_only` now inspects symlink
+  ownership and target chains (rejecting non-root-owned, dangling, cyclic, and external
+  directory symlinks, plus external file targets whose ancestors are not root-only). Post-copy
+  containment checks cover `$stage/browsers` and verify no symlinks remain in `$stage/node`.
+  `read_kept_source` validates both the existing Node binary (and macOS quarantine state) and
+  `signer.json` before execution. Linux and macOS installers drop the redundant unchecksummed
+  `playwright/cli.js install` call and fetch Chrome for Testing directly with its pinned
+  SHA-256 check (`browser.sh` also emits `curl` progress for `progress_watch`).
+- **Browser egress and service workers (`@aab/shim`).** `launchManagedBrowser` runs a local
+  authenticated HTTP/CONNECT egress proxy (`egress-proxy.ts`) with `--disable-quic` and
+  `--proxy-bypass-list=<-loopback>` so each connection resolves DNS once and connects directly
+  to the validated IP (eliminating DNS-rebinding TOCTOU while stripping `proxy-authorization`).
+  Managed contexts set `serviceWorkers: 'block'`.
+- **Service-mode signer item separation (`@aab/signer`, `@aab/core`, `@aab/cli`).**
+  `SignerHandler` adds `itemAdmin` (default `true` for dev/tests, `false` in
+  `runSignerService`). Service mode stores and deletes items over the root-only `signer-admin`
+  socket (`item.store` / `item.delete`) and registers metadata only on `core-admin`
+  (`password.register` / metadata-only `password.remove`), so plaintext passwords never pass
+  through `keyflap-core` and `keyflap-core` cannot wipe or flood the keystore. `KeyStore.addItem`
+  enforces item-count and plaintext-size caps before flushing.
+- **Address-sync containment and resilience (`@aab/approver`).** On `latched`,
+  `ApproverAddressSync` cancels pending approvals, signs out devices (snapshotting push
+  subscriptions before wipe), and audits immediately before dispatching the warning push
+  non-blockingly. `pollInOrder()` recovers after rejected polls and isolates callback errors.
+- **File safety, framing, policy/audit, and output sanitization.** Replaced remaining
+  `lstatSync`-then-`readFileSync` paths with `O_NOFOLLOW | O_NONBLOCK | O_NOCTTY` +
+  `fstatSync(fd)` bounded reads (`systemd.ts`, `intent-server.ts`, `hook-core.ts`,
+  `mcp-headers.ts`, and `@aab/approver`'s `private-file.ts`), and moved `KeyStore` and
+  `DeviceStore` to random exclusive `0o600` temp files with `fsyncSync`. Switched `readFrames`,
+  `serveAdmin`, and `adminCall` to O(N) chunk buffering and fixed the single-chunk newline
+  bypass on `MAX_ADMIN_LINE`. Made `policySet`/`policyRemove` atomic with their audit entries,
+  isolated `AuditedAdminOps.recordResult`, made `SessionTtl` delete clocks conditionally after
+  clearing and close the session on repeated failures, added pre-decode base64url bounds in
+  `webauthn-options.ts`, aligned `U+2028`/`U+2029` scrubbing across iOS and web/terminal
+  renderers, tightened `guard-contract.ts` input sanitization, hardened `xvfb.ts`, Hermes
+  plugin pre-filtering/concurrency, strict zero-dep YAML/TOML checks in `doctor-hosts.ts`,
+  terminal escaping across CLI/setup/doctor/screen, CI secret scoping in
+  `ios/ci/testflight.yml`, dynamic source scanning in `scripts/verify-verus.sh`, and
+  isolation-harness stdin/marker guards.
+- **By-design / unchanged:** `browser_state_key` (Invariant 9 / `SESSIONS_PLAN.md`), unkeyed
+  audit hash chain (`IMPLEMENTATION_NOTES.md`, only rejecting `\n` in `eventType`), verbatim
+  intent storage (Invariant 5), 1-step native iOS pairing TOFU/latched model, and
+  `setup/import-step.ts` keeping `readUserFile` (privilege-dropping reader; only added
+  `MAX_EXPORT_BYTES`, `resolve()`, and `printable()` on errors).
+
 ## Node.js 26.15.1, Playwright 1.66.1, and Chrome for Testing 161.0.8219.4 (2026-12-20)
 
 - **Node.js 26.15.1 and `>=26.15.0` floor.** `.node-version`, CI workflows,

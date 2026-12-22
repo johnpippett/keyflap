@@ -170,9 +170,7 @@ if ! browser_is_current "$app/browsers" shell; then
     mkdir "$stage/browsers"
     cp -R "$browsers_dir/$shell_dir" "$stage/browsers/"
   else
-    step "downloading Chromium $CHROMIUM_REVISION (Playwright's headless shell)"
-    PLAYWRIGHT_BROWSERS_PATH=$stage/browsers "$stage/node/bin/node" \
-      "$stage/app/packages/shim/node_modules/playwright/cli.js" install --only-shell chromium >/dev/null
+    step "downloading Chrome for Testing $CHROME_FOR_TESTING_VERSION"
     install_chrome_for_testing "$stage/browsers" darwin arm64 shell
   fi
   dequarantine "$stage/browsers"

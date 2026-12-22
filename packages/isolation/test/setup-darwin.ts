@@ -87,6 +87,13 @@ function snapshot(h: Host) {
   };
 }
 
+const ISOLATION_MARKER = '/Library/Keyflap/.isolation-test';
+
+function canPurgeExisting(h: Host): boolean {
+  if (process.env.KEYFLAP_ISOLATION_ALLOW_PURGE === '1') return true;
+  return h.exec(['test', '-f', ISOLATION_MARKER]).status === 0;
+}
+
 export function purgeDarwin(h: Host): { stdout: string; leftover: string } {
   const uninstall = `${DARWIN_STAGE}/release/${NAME}/uninstall.sh`;
   const r = h.exec(['bash', uninstall, '--purge'], { timeoutMs: 180_000 });
@@ -137,6 +144,11 @@ export async function setupDarwin(
       } catch {}
     }
     if (process.env.KEYFLAP_ISOLATION_KEEP === '1') return;
+    if (!canPurgeExisting(h)) {
+      throw new Error(
+        `refusing to purge an install without ${ISOLATION_MARKER} (set KEYFLAP_ISOLATION_ALLOW_PURGE=1 to override)`,
+      );
+    }
     const purge = purgeDarwin(h);
     h.exec(['rm', '-rf', DARWIN_STAGE, '/Users/Shared/keyflap-isolation-probe']);
     h.exec(['rmdir', '/usr/local/bin']);
@@ -174,6 +186,11 @@ export async function setupDarwin(
     const rel = `${DARWIN_STAGE}/release/${NAME}`;
 
     if (sh(h, NOTHING_INSTALLED).status !== 0) {
+      if (!canPurgeExisting(h)) {
+        throw new Error(
+          `existing Keyflap install detected without ${ISOLATION_MARKER}; refusing to run uninstall.sh --purge (remove it manually or set KEYFLAP_ISOLATION_ALLOW_PURGE=1)`,
+        );
+      }
       const p = purgeDarwin(h);
       if (p.leftover) throw new Error(`could not remove the previous install:\n${p.leftover}`);
     }
@@ -204,6 +221,7 @@ export async function setupDarwin(
     if (install.status !== 0) {
       throw new Error(`release install.sh failed:\n${install.stdout}\n${install.stderr}`);
     }
+    must(h, `install -m 0600 -o root -g wheel /dev/null ${ISOLATION_MARKER}`);
     waitReady(h, 180_000);
     const installedVersion = h.exec(['cat', '/opt/keyflap/app/VERSION'], { check: true }).stdout;
 

@@ -94,6 +94,7 @@ export interface SignerHandlerOptions {
   highRiskDomains?: readonly string[];
   approverAdmin?: boolean;
   pauseAdmin?: boolean;
+  itemAdmin?: boolean;
   sources?: readonly CredentialSource[];
   approverAddress?: { address: ApproverAddress; trust: ToolTrust };
   now?: () => number;
@@ -106,6 +107,7 @@ export class SignerHandler {
   private readonly highRisk: readonly string[];
   private readonly approverAdmin: boolean;
   private readonly pauseAdmin: boolean;
+  private readonly itemAdmin: boolean;
   private readonly sources: ReadonlyMap<string, CredentialSource>;
   private readonly address: ApproverAddressWatch | null;
   private readonly startedAt: number;
@@ -126,6 +128,7 @@ export class SignerHandler {
     this.trusted = opts.trustedApproverKeys;
     this.approverAdmin = opts.approverAdmin === true;
     this.pauseAdmin = opts.pauseAdmin === true;
+    this.itemAdmin = opts.itemAdmin !== false;
     this.sources = new Map((opts.sources ?? []).map((src) => [src.kind, src]));
     this.highRisk = (opts.highRiskDomains ?? []).map((d) => {
       const n = normalizeRiskDomain(d);
@@ -248,8 +251,10 @@ export class SignerHandler {
         case 'sign':
           return { ok: true, result: this.sign(req) };
         case 'store_item':
+          if (!this.itemAdmin) throw new SignerError('admin_required');
           return { ok: true, result: this.storeItem(req) };
         case 'delete_item':
+          if (!this.itemAdmin) throw new SignerError('admin_required');
           return { ok: true, result: this.deleteItem(req) };
         case 'release_secret':
           return { ok: true, result: this.releaseSecret(req) };
@@ -1036,6 +1041,20 @@ export class SignerHandler {
         });
         return res;
       }
+      case 'item.store':
+        return this.storeItem({
+          op: 'store_item',
+          domain: params.domain as string,
+          password: params.password as string,
+          ...(params.totp !== undefined
+            ? { totp: params.totp as Extract<SignerRequest, { op: 'store_item' }>['totp'] }
+            : {}),
+        });
+      case 'item.delete':
+        return this.deleteItem({
+          op: 'delete_item',
+          itemId: params.itemId as string,
+        });
       default:
         throw new SignerError('unknown_op');
     }

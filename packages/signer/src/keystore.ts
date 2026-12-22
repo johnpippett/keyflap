@@ -7,7 +7,19 @@ import {
   randomBytes,
   scryptSync,
 } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname } from 'node:path';
 import type { NativeApproverKey, WebAuthnApproverKey } from './approval.ts';
 import type { AddressTrip } from './approver-address.ts';
 import { type ApproverMode, approverModeOf } from './approver-mode.ts';
@@ -105,15 +117,16 @@ export class KeyStore {
   private migrate(passphrase: string): void {
     const salt = randomBytes(16);
     const key = derive(passphrase, salt, SCRYPT);
-    const tmp = `${this.path}.migrate`;
+    const tmp = tempPath(this.path, 'migrate');
     try {
-      writeFileSync(tmp, JSON.stringify(this.encrypt(key, salt, SCRYPT)), { mode: 0o600 });
-      const back = parseStoreFile(readFileSync(tmp, 'utf8'));
+      writeExclusiveSync(tmp, JSON.stringify(this.encrypt(key, salt, SCRYPT)));
+      const back = parseStoreFile(readNoFollowSync(tmp));
       const check = derive(passphrase, Buffer.from(back.kdf.salt, 'base64'), back.kdf);
       if (decrypt(back, check).toString('utf8') !== JSON.stringify(this.contents)) {
         throw new Error('key store migration check failed');
       }
       renameSync(tmp, this.path);
+      fsyncDir(this.path);
     } catch {
       try {
         unlinkSync(tmp);
@@ -147,10 +160,24 @@ export class KeyStore {
   }
 
   addItem(item: Omit<StoredItem, 'createdAt'>): string {
+    if (!this.contents.items) this.contents.items = {};
+    const items = this.contents.items;
+    if (Object.keys(items).length >= MAX_ITEMS) {
+      throw new Error('key store item limit reached');
+    }
     const itemId = `pw_${randomBytes(16).toString('base64url')}`;
-    this.contents.items ??= {};
-    this.contents.items[itemId] = { ...item, createdAt: Date.now() };
-    this.flush();
+    const entry: StoredItem = { ...item, createdAt: Date.now() };
+    items[itemId] = entry;
+    if (Buffer.byteLength(JSON.stringify(this.contents), 'utf8') > MAX_PLAINTEXT_BYTES) {
+      delete items[itemId];
+      throw new Error('key store size limit reached');
+    }
+    try {
+      this.flush();
+    } catch (err) {
+      delete items[itemId];
+      throw err;
+    }
     return itemId;
   }
 
@@ -320,13 +347,70 @@ export class KeyStore {
 
   private flush(): void {
     const file = this.encrypt(this.key, this.salt, this.kdf);
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
-    renameSync(tmp, this.path);
+    const tmp = tempPath(this.path, 'tmp');
+    try {
+      writeExclusiveSync(tmp, JSON.stringify(file));
+      renameSync(tmp, this.path);
+      fsyncDir(this.path);
+    } catch (err) {
+      try {
+        unlinkSync(tmp);
+      } catch {}
+      throw err;
+    }
   }
 }
 
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+const MAX_ITEMS = 10_000;
+const MAX_PLAINTEXT_BYTES = 32 * 1024 * 1024;
+
+function fsyncDir(path: string): void {
+  let fd = -1;
+  try {
+    fd = openSync(dirname(path), constants.O_RDONLY);
+    fsyncSync(fd);
+  } catch {
+    void 0;
+  } finally {
+    if (fd >= 0) closeSync(fd);
+  }
+}
+
+function writeExclusiveSync(path: string, data: string): void {
+  const fd = openSync(
+    path,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    writeFileSync(fd, data, 'utf8');
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readNoFollowSync(path: string): string {
+  const fd = openSync(
+    path,
+    constants.O_RDONLY |
+      constants.O_NOFOLLOW |
+      (constants.O_NONBLOCK ?? 0) |
+      (constants.O_NOCTTY ?? 0),
+  );
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('key store file is not a regular file');
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function tempPath(base: string, label: string): string {
+  return `${base}.${process.pid}.${randomBytes(6).toString('hex')}.${label}`;
+}
 
 function b64Bytes(v: unknown, min: number, max: number): boolean {
   if (typeof v !== 'string' || !B64.test(v)) return false;

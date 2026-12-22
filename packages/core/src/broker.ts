@@ -969,7 +969,10 @@ export class Broker {
         this.audit.append('grant.dropped', {
           requestId,
           grantId: auth.grant.grantId,
-          reason: err instanceof Error ? err.message.slice(0, 64) : 'error',
+          reason:
+            err instanceof SignerDenied && /^[a-z_]{1,64}$/.test(err.message)
+              ? err.message
+              : 'internal_error',
         });
         throw new Deny('grant_refused');
       }

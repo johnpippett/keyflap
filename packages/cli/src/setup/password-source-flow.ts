@@ -1,4 +1,5 @@
 import { createInterface, type Interface } from 'node:readline';
+import { printable } from '@aab/core';
 import {
   applyConnect,
   applyDisconnect,
@@ -96,7 +97,8 @@ async function busy<T>(io: ConnectIo, label: string, work: () => Promise<T>): Pr
   return io.wait ? io.wait(label, work) : work();
 }
 
-const scope = (vault: string | null): string => (vault === null ? 'every vault' : `vault ${vault}`);
+const scope = (vault: string | null): string =>
+  vault === null ? 'every vault' : `vault ${printable(vault)}`;
 
 async function pickVault(
   io: ConnectIo,
@@ -107,8 +109,8 @@ async function pickVault(
   if (req.vault !== undefined) {
     if (!vaults.includes(req.vault)) {
       throw new PasswordSourceError(
-        `No vault named ${req.vault}`,
-        `it sees: ${vaults.join(', ') || 'no vaults'}`,
+        `No vault named ${printable(req.vault)}`,
+        `it sees: ${vaults.map((v) => printable(v)).join(', ') || 'no vaults'}`,
       );
     }
     return req.vault;
@@ -117,15 +119,15 @@ async function pickVault(
   if (current !== null && kept === null) {
     if (!req.interactive) {
       throw new PasswordSourceError(
-        `No vault named ${current}`,
-        `it is the vault in use now, and the login sees: ${vaults.join(', ') || 'no vaults'}`,
+        `No vault named ${printable(current)}`,
+        `it is the vault in use now, and the login sees: ${vaults.map((v) => printable(v)).join(', ') || 'no vaults'}`,
       );
     }
-    io.out(`The vault in use now, ${current}, is not visible any more.\n`);
+    io.out(`The vault in use now, ${printable(current)}, is not visible any more.\n`);
   }
   if (!req.interactive) return kept;
   io.out(
-    `Vaults: ${vaults.length === 0 ? '(none)' : vaults.join(', ')}. A vault of its own for your agents is safest.\n`,
+    `Vaults: ${vaults.length === 0 ? '(none)' : vaults.map((v) => printable(v)).join(', ')}. A vault of its own for your agents is safest.\n`,
   );
   const question =
     kept === null

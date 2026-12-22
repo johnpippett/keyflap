@@ -12,7 +12,7 @@ import { servicePlatform } from '@aab/signer/platform';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runClaudeCodeHook } from '../src/hook-claude-code.ts';
 import { runApproverFront } from '../src/service/approver-main.ts';
-import { runServiceCommand } from '../src/service/cli.ts';
+import { runServiceCommand, serviceAddPassword } from '../src/service/cli.ts';
 import type { CoreServiceConfig } from '../src/service/config.ts';
 import { type CoreService, runCoreService } from '../src/service/core-main.ts';
 import { SERVICE_PATHS, type ServicePaths } from '../src/service/paths.ts';
@@ -202,16 +202,21 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
     expect(service.daemon.resolveAgent(token as string)).toBeNull();
   });
 
-  it('passwords go into the live signer, no restart, no offline signer', async () => {
-    const added = await adminCall<{ id: string; domain: string }>(
-      paths.adminSocket,
-      'password.add',
-      {
-        site: 'https://login.example.com/',
-        username: 'alice',
-        password: 'correct horse battery staple',
-      },
+  it('passwords go into the live signer via signer-admin, and core cannot mutate items', async () => {
+    await expect(
+      service.daemon.signer.client.storeItem({
+        domain: 'example.com',
+        password: 'blocked-over-core-channel',
+      }),
+    ).rejects.toThrow(/admin_required/);
+    await expect(service.daemon.signer.client.deleteItem('pw_missing')).rejects.toThrow(
+      /admin_required/,
     );
+    const added = await serviceAddPassword(adminCall, paths, {
+      site: 'https://login.example.com/',
+      username: 'alice',
+      password: 'correct horse battery staple',
+    });
     expect(added.domain).toBe('example.com');
     const l = out();
     await runServiceCommand(
@@ -224,7 +229,7 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
     ]);
     expect(l.text()).not.toContain('correct horse');
     await expect(
-      adminCall(paths.adminSocket, 'password.add', { site: 'x.example', password: 'abc' }),
+      serviceAddPassword(adminCall, paths, { site: 'x.example', username: null, password: 'abc' }),
     ).rejects.toThrow(/bad_password/);
     const r = out();
     await runServiceCommand(
@@ -492,10 +497,11 @@ servicePlatforms('service mode: core service + signer service + admin socket', (
             message: FIXED_REFUSAL,
           });
         await refused('agent.add', { name: 'unrecorded-agent' });
-        await refused('password.add', {
-          site: 'unrecorded.example',
+        await refused('password.register', {
+          itemId: 'pw_0123456789abcdef',
+          domain: 'unrecorded.example',
           username: 'ivy',
-          password: 'unrecorded-pw-0001',
+          hasTotp: false,
         });
         await refused('approver.pair');
         await refused('status');

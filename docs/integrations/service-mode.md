@@ -665,8 +665,9 @@ Uninstall leaves the agent config that setup wrote. Remove the MCP server with
   it at a broker file. `pass-cli` itself is Proton's code running as `keyflap-signer`, next to
   the KEK: the location check and the pin make sure it is the binary you installed, not that
   the binary is honest. A release trusts GitHub Actions and this repository's
-  release workflow (that is what the attestation proves), plus Playwright's download of
-  Chromium at install time, which isn't pinned by checksum (`--browsers-dir` avoids it).
+  release workflow (that is what the attestation proves). At install time, `install.sh`
+  downloads Chrome for Testing directly and checks its pinned SHA-256 checksum
+  (`--browsers-dir` avoids the download).
 - **On Linux, Chromium runs without its own sandbox** (Playwright's default); the unit's sandbox
   (`ProtectSystem=strict`, `ProtectHome=`, `PrivateTmp=`, `NoNewPrivileges=`, no
   capabilities, …) and the `keyflap-core` uid are what contain a browser exploit. Such an

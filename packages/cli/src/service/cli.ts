@@ -1,5 +1,12 @@
 import { resolve } from 'node:path';
-import type { AgentListing, IntentMode, PasswordRow } from '@aab/core';
+import {
+  type AgentListing,
+  hasUnsafeText,
+  type IntentMode,
+  type PasswordRow,
+  parseTotpInput,
+  siteDomain,
+} from '@aab/core';
 import { AdminCallError, adminCall } from '@aab/signer/admin-wire';
 import type { AddressState } from '@aab/signer/approver-address';
 import { claudeCodeSnippet, formatAgents, mcpAgentText, shellQuote } from '../agent.ts';
@@ -38,6 +45,52 @@ function explain(err: unknown, socket: string, m: ServiceManager): never {
     throw new ServiceCliError(err.message);
   }
   throw err;
+}
+
+export async function serviceAddPassword(
+  call: <T>(socket: string, op: string, params?: Record<string, unknown>) => Promise<T>,
+  paths: Pick<ServicePaths, 'adminSocket' | 'signerAdminSocket'>,
+  item: { site: string; username: string | null; password: string; totp?: string },
+): Promise<{ id: string; domain: string }> {
+  const domain = siteDomain(item.site);
+  if (!domain) throw new ServiceCliError(`"${item.site}" has no registrable domain`);
+  if (item.username !== null && (item.username.length > 256 || hasUnsafeText(item.username))) {
+    throw new ServiceCliError('username must be at most 256 printable characters');
+  }
+  const totp = item.totp !== undefined ? parseTotpInput(item.totp) : undefined;
+  const { itemId } = await call<{ itemId: string }>(paths.signerAdminSocket, 'item.store', {
+    domain,
+    password: item.password,
+    ...(totp ? { totp } : {}),
+  });
+  try {
+    return await call<{ id: string; domain: string }>(paths.adminSocket, 'password.register', {
+      itemId,
+      domain,
+      username: item.username,
+      hasTotp: totp !== undefined,
+    });
+  } catch (err) {
+    await call(paths.signerAdminSocket, 'item.delete', { itemId }).catch(() => {});
+    throw err;
+  }
+}
+
+export async function serviceRemovePassword(
+  call: <T>(socket: string, op: string, params?: Record<string, unknown>) => Promise<T>,
+  paths: Pick<ServicePaths, 'adminSocket' | 'signerAdminSocket'>,
+  id: string,
+): Promise<boolean> {
+  const res = await call<{ removed: boolean; signerRef?: string }>(
+    paths.adminSocket,
+    'password.remove',
+    { id },
+  );
+  if (!res.removed) return false;
+  if (res.signerRef) {
+    await call(paths.signerAdminSocket, 'item.delete', { itemId: res.signerRef });
+  }
+  return true;
 }
 
 const adminCaller =
@@ -416,7 +469,7 @@ export async function runServiceCommand(
       const password = await read('Password: ');
       if (password.length === 0) throw new ServiceCliError('empty password');
       const totp = cmd.totp ? await read('TOTP secret or otpauth:// URI: ') : null;
-      const added = await call<{ id: string; domain: string }>(paths.adminSocket, 'password.add', {
+      const added = await serviceAddPassword(call, paths, {
         site: cmd.site,
         username: cmd.username,
         password,
@@ -456,7 +509,7 @@ export async function runServiceCommand(
       const r = await runImport(
         plan,
         (l) =>
-          adminCall<{ id: string; domain: string }>(paths.adminSocket, 'password.add', {
+          serviceAddPassword(adminCall, paths, {
             site: l.url,
             username: l.username,
             password: l.password,
@@ -470,9 +523,7 @@ export async function runServiceCommand(
       return;
     }
     case 'password-remove': {
-      const { removed } = await call<{ removed: boolean }>(paths.adminSocket, 'password.remove', {
-        id: cmd.id,
-      });
+      const removed = await serviceRemovePassword(call, paths, cmd.id);
       if (!removed) throw new ServiceCliError(`no password with id ${cmd.id}`);
       out(`Removed password ${cmd.id}.\n`);
       return;

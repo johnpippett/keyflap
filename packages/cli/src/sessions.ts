@@ -6,6 +6,7 @@ import {
   normalizePattern,
   PersistOptins,
   PolicyStore,
+  printable,
   SessionStateRepo,
   siteOfHost,
 } from '@aab/core';
@@ -91,8 +92,8 @@ export function formatSessions(report: SessionsReport, json: boolean): string {
     const rows = [
       ['AGENT', 'SITE', 'COOKIES', 'ORIGINS', 'SAVED', 'TTL ENDS'],
       ...report.sessions.map((s) => [
-        `${s.agentName} (${s.agentId.slice(0, 8)})`,
-        s.site,
+        `${printable(s.agentName)} (${printable(s.agentId.slice(0, 8))})`,
+        printable(s.site),
         String(s.cookies),
         String(s.origins),
         iso(s.savedAt),
@@ -113,7 +114,7 @@ export function formatSessions(report: SessionsReport, json: boolean): string {
   if (report.kept.length > 0) {
     text += '\nHigh-risk sites kept signed in (keyflap sessions unkeep <site> to stop):\n';
     for (const k of report.kept) {
-      text += `  ${k.site}  ${k.agentId === ALL_AGENTS_OPTIN ? 'all agents' : k.agentId}  (${k.via}, ${iso(k.createdAt)})\n`;
+      text += `  ${printable(k.site)}  ${k.agentId === ALL_AGENTS_OPTIN ? 'all agents' : printable(k.agentId)}  (${printable(k.via)}, ${iso(k.createdAt)})\n`;
     }
   }
   if (report.pendingClears > 0) {

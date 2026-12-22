@@ -36,6 +36,27 @@ export async function startXvfb(opts: {
   if (!Number.isInteger(opts.display) || opts.display < 1 || opts.display > 999) {
     throw new Error('bad display number');
   }
+  const socketDir = '/tmp/.X11-unix';
+  const socket = `${socketDir}/X${opts.display}`;
+  const assertSocketDir = () => {
+    const dirSt = lstatSync(socketDir);
+    if (!dirSt.isDirectory()) throw new Error(`${socketDir} is not a directory`);
+  };
+  try {
+    assertSocketDir();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  let existed = false;
+  try {
+    lstatSync(socket);
+    existed = true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  if (existed) {
+    throw new Error(`X display socket already exists at ${socket}`);
+  }
   mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
   chmodSync(opts.dir, 0o700);
   const auth = join(opts.dir, 'Xauthority');
@@ -63,14 +84,18 @@ export async function startXvfb(opts: {
   child.stderr?.on('data', (d: string) => {
     stderr = (stderr + d).slice(-2000);
   });
-  const socket = `/tmp/.X11-unix/X${opts.display}`;
+  const selfUid = typeof process.getuid === 'function' ? process.getuid() : null;
   const deadline = Date.now() + (opts.timeoutMs ?? 10_000);
   for (;;) {
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`Xvfb exited at start: ${stderr.trim().split('\n').slice(-3).join(' | ')}`);
     }
     try {
-      if (lstatSync(socket).isSocket()) break;
+      assertSocketDir();
+      const st = lstatSync(socket);
+      if (st.isSocket() && (selfUid === null || st.uid === selfUid)) {
+        if (child.exitCode === null && child.signalCode === null) break;
+      }
     } catch {}
     if (Date.now() > deadline) {
       child.kill('SIGKILL');

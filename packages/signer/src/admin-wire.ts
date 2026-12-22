@@ -77,7 +77,8 @@ function removeDeadSocket(path: string): void {
 }
 
 function serveAdmin(socket: Socket, opts: AdminServerOptions): void {
-  let buf = Buffer.alloc(0);
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
   let handled = false;
   const deadline = setTimeout(() => socket.destroy(), REQUEST_DEADLINE_MS);
   socket.on('error', () => socket.destroy());
@@ -87,21 +88,32 @@ function serveAdmin(socket: Socket, opts: AdminServerOptions): void {
   };
   socket.on('data', (chunk: Buffer) => {
     if (handled) return;
-    buf = Buffer.concat([buf, chunk]);
-    const nl = buf.indexOf(0x0a);
+    const nl = chunk.indexOf(0x0a);
     if (nl < 0) {
-      if (buf.length > MAX_ADMIN_LINE) {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_ADMIN_LINE) {
         handled = true;
+        chunks.length = 0;
         reply({ ok: false, error: 'request too large' });
+        return;
       }
+      if (chunk.length > 0) chunks.push(chunk);
       return;
     }
     handled = true;
     clearTimeout(deadline);
+    if (totalBytes + nl > MAX_ADMIN_LINE) {
+      chunks.length = 0;
+      opts.onRequest?.('(malformed)', false);
+      return reply({ ok: false, error: 'request too large' });
+    }
+    chunks.push(chunk.subarray(0, nl));
+    const raw = Buffer.concat(chunks, totalBytes + nl).toString('utf8');
+    chunks.length = 0;
     let op = '(malformed)';
     let params: Record<string, unknown> = {};
     try {
-      const req = JSON.parse(buf.subarray(0, nl).toString('utf8')) as unknown;
+      const req = JSON.parse(raw) as unknown;
       if (!isPlainObject(req) || typeof req.op !== 'string' || !OP_RE.test(req.op)) {
         throw new AdminError('malformed request');
       }
@@ -159,11 +171,13 @@ export function adminCall<T = unknown>(
       return;
     }
     const socket = connect(socketPath);
-    let buf = Buffer.alloc(0);
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
     let settled = false;
     const finish = (err: AdminCallError | null, value?: T) => {
       if (settled) return;
       settled = true;
+      chunks.length = 0;
       clearTimeout(timer);
       socket.destroy();
       if (err) reject(err);
@@ -184,15 +198,17 @@ export function adminCall<T = unknown>(
       }
     });
     socket.on('data', (chunk: Buffer) => {
-      buf = Buffer.concat([buf, chunk]);
-      if (buf.length > 16 * MAX_ADMIN_LINE) {
+      totalBytes += chunk.length;
+      if (totalBytes > 16 * MAX_ADMIN_LINE) {
         finish(new AdminCallError('protocol', 'response too large'));
+        return;
       }
+      if (chunk.length > 0) chunks.push(chunk);
     });
     socket.on('end', () => {
       let res: unknown;
       try {
-        res = JSON.parse(buf.toString('utf8'));
+        res = JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
       } catch {
         return finish(new AdminCallError('protocol', 'malformed response'));
       }

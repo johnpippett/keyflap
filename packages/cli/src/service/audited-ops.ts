@@ -21,13 +21,18 @@ export class AuditedAdminOps extends AdminOps {
     } catch {
       throw new AdminError(ADMIN_AUDIT_REFUSAL);
     }
+    let result: unknown;
     try {
-      const result = await super.dispatch(op, params);
-      this.recordResult(op, true);
-      return result;
+      result = await super.dispatch(op, params);
     } catch (err) {
-      this.recordResult(op, false);
+      try {
+        this.recordResult(op, false);
+      } catch {}
       throw err;
     }
+    try {
+      this.recordResult(op, true);
+    } catch {}
+    return result;
   }
 }
