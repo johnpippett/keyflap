@@ -25,7 +25,7 @@
         "packages/*/test/**",
         "packages/test-rp/**",
         "packages/*/src/main.ts",
-        ".claude/skills/*/scripts/**"
+        ".agents/skills/*/scripts/**"
       ],
       "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
     }
