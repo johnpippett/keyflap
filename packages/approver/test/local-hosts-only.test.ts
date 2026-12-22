@@ -30,7 +30,7 @@ const tests = sourceFiles('packages').filter(
   (f) => f.path.includes('/test/') && f.path !== SAMPLES_FILE,
 );
 const scripts = [
-  ...sourceFiles('.claude/skills', SCRIPTS).filter((f) => f.path.includes('/scripts/')),
+  ...sourceFiles('.agents/skills', SCRIPTS).filter((f) => f.path.includes('/scripts/')),
   ...sourceFiles('packages/test-rp/src'),
 ];
 

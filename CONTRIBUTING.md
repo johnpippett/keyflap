@@ -10,7 +10,8 @@ is high, especially for security-relevant code.
 
 ## Before you start
 
-- Read [AGENTS.md](AGENTS.md) (layout, conventions, non-negotiables) and
+- Read [AI_POLICY.md](AI_POLICY.md) (Anthropic models may not develop or contribute to this repo),
+  [AGENTS.md](AGENTS.md) (layout, conventions, non-negotiables), and
   [ARCHITECTURE.md section 5](docs/ARCHITECTURE.md#5-security-invariants) (the security
   invariants).
 - The invariants are fixed. A change must never weaken one to make a feature work. If an
