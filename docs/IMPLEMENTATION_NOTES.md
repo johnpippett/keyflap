@@ -3,6 +3,21 @@
 Decisions made while implementing ARCHITECTURE.md, especially where the code deviates
 from or tightens the design. Keep this current.
 
+## Weekly dependency updates (2026-12-27)
+
+- **Transitive HTTP security overrides (`pnpm-workspace.yaml`).** `hono` moves from `4.13.27`
+  to `4.13.28` (`GHSA-mw99-gmf7-9h45`, `GHSA-fp85-3h2p-83r3`, `GHSA-c3fr-c59r-vjqg`).
+  `@hono/node-server` moves from `2.1.11` to `2.2.0`. That release includes the eight security
+  fixes from `2.1.13` (`GHSA-9p9w-j23h-x3px`, `GHSA-2qhq-466j-6xf6`, `GHSA-2vv2-chgx-hvvc`,
+  `GHSA-v7w6-2782-mvq5`, `GHSA-v58w-qm4h-mqpq`, `GHSA-v2xw-v38h-4hcm`, `GHSA-fc93-c74h-77mv`,
+  `GHSA-vpwj-rpc9-pr89`).
+- **Intent guard tokenizer (`@aab/core`).** `@huggingface/tokenizers` moves from `0.2.0` to
+  `0.3.0`. That release discards raw vocabulary and merge tables after tokenizer setup and
+  fixes TypeScript types and Unicode pre-tokenization.
+- **Held-back Public Suffix List snapshot.** The upstream Public Suffix List moved to
+  `2026-12-23_14-22-00_UTC`, while `tldts` stays at `7.6.10`. The signer snapshot stays at
+  `2026-12-18_13-31-53_UTC` to keep parity with `tldts` in `inv3-psl-parity.test.ts`.
+
 ## Security audit hardening pass (2026-12-22)
 
 - **Installers (`packages/install/{linux,macos}/`).** `not_root_only` now inspects symlink
